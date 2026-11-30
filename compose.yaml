@@ -21,6 +21,11 @@ services:
       # compose.https.yaml sets them for Caddy.
       ADDRESS_HEADER: ${TASK_AWAY_ADDRESS_HEADER:-}
       XFF_DEPTH: ${TASK_AWAY_XFF_DEPTH:-1}
+      # Optional tuning (see .env.example); empty means the built-in default.
+      LOGIN_ATTEMPTS_PER_ADDRESS: ${LOGIN_ATTEMPTS_PER_ADDRESS:-}
+      LOGIN_ATTEMPTS_PER_USERNAME: ${LOGIN_ATTEMPTS_PER_USERNAME:-}
+      LOGIN_ATTEMPTS_PER_DEVICE: ${LOGIN_ATTEMPTS_PER_DEVICE:-}
+      SESSION_DAYS: ${SESSION_DAYS:-}
     ports:
       - '${TASK_AWAY_PORT:-3000}:3000'
     depends_on:

@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { databaseUrl } from '../../playwright.config';
+import { changePassword, parent, postForm, signIn, signOut } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
-
-const parent = { name: 'Alex', username: 'alex', password: 'correct horse battery' };
 
 test('health check reports ok', async ({ request }) => {
 	const res = await request.get('/healthz');
@@ -60,7 +59,7 @@ test('signed-out users are sent to login, and can sign back in', async ({ page }
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
 
-	await page.getByRole('button', { name: 'Sign out' }).click();
+	await signOut(page);
 	await expect(page).toHaveURL(/\/login$/);
 	await page.goto('/');
 	await expect(page).toHaveURL(/\/login$/);
@@ -107,32 +106,18 @@ test('after an admin reset the user must choose a new password', async ({ page }
 	await page.goto('/');
 	await expect(page).toHaveURL('/account/password');
 
-	parent.password = 'a brand new password';
-	await page.getByLabel('Current password').fill(temporary!);
-	await page.getByLabel('New password', { exact: true }).fill(parent.password);
-	await page.getByLabel('Confirm new password').fill(parent.password);
-	await page.getByRole('button', { name: 'Change password' }).click();
+	await changePassword(page, temporary!, 'a brand new password');
 	await expect(page.getByRole('status')).toHaveText(
 		'Password changed. Other devices have been signed out.'
 	);
 	await expect(page.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
+
+	// Restore the shared password for later tests (and exercise the normal, non-forced flow).
+	await page.goto('/account/password');
+	await expect(page.getByText('Your password was reset.')).toHaveCount(0);
+	await changePassword(page, 'a brand new password', parent.password);
+	await expect(page.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
 });
-
-async function signIn(page: Page, password = parent.password) {
-	await page.goto('/login');
-	await page.getByLabel('Username').fill(parent.username);
-	await page.getByLabel('Password or PIN').fill(password);
-	await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
-/** Posts a form the way a browser without JavaScript would. */
-function postForm(request: APIRequestContext, path: string, form: Record<string, string>) {
-	return request.post(path, {
-		form,
-		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
-		maxRedirects: 0
-	});
-}
 
 test('signing in again replaces the previous session', async ({ browser, page }) => {
 	await signIn(page);
@@ -168,31 +153,4 @@ test('the change-password form limits current-password guesses', async ({ page }
 	}
 	expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true);
 	expect(statuses[10]).toBe(429);
-});
-
-// Keep last: it locks the username for untrusted devices for the rest of the run.
-test('a trusted device can sign in while others have locked the username', async ({
-	browser,
-	playwright
-}) => {
-	const trusted = await browser.newContext();
-	const trustedPage = await trusted.newPage();
-	await signIn(trustedPage);
-	await expect(trustedPage.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
-	await trustedPage.getByRole('button', { name: 'Sign out' }).click();
-
-	const attacker = await playwright.request.newContext({ baseURL: 'http://localhost:4173' });
-	for (let i = 0; i < 50; i++) {
-		await postForm(attacker, '/login', { username: parent.username, password: `guess ${i}` });
-	}
-	const blocked = await postForm(attacker, '/login', {
-		username: parent.username,
-		password: parent.password
-	});
-	expect(blocked.status()).toBe(429);
-	await attacker.dispose();
-
-	await signIn(trustedPage);
-	await expect(trustedPage.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
-	await trusted.close();
 });

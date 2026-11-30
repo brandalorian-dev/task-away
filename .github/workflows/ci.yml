@@ -14,8 +14,21 @@ concurrency:
 
 jobs:
   verify:
-    name: Lint, type-check, unit tests
+    name: Lint, type-check, unit and integration tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: task_away
+          POSTGRES_PASSWORD: task_away
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U task_away"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      # The integration tests create and migrate this database themselves.
+      INTEGRATION_DATABASE_URL: postgres://task_away:task_away@localhost:5432/task_away_integration_test
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4

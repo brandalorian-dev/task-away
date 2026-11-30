@@ -6,7 +6,7 @@ import { user } from '#lib/server/db/schema.ts';
 import { burnVerifyTime, verifyPassword } from '#lib/server/auth/password.ts';
 import { getTrustedDevice, trustDevice } from '#lib/server/auth/device.ts';
 import { createSession, invalidateSession, setSessionCookie } from '#lib/server/auth/session.ts';
-import { deviceLimiter, loginLimiter, usernameLimiter } from '#lib/server/auth/rate-limit.ts';
+import { deviceLimiter, loginLimiter, usernameLimiter } from '#lib/server/auth/limiters.ts';
 import { safeRedirect } from '#lib/server/redirect.ts';
 import { formText, loginSchema } from '#lib/shared/validation.ts';
 

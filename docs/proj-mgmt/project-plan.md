@@ -139,6 +139,7 @@ The task fields match the original requirements: name, description, status, due 
 - **Defaults:** `To Do` (open), `In Progress` (active), `Awaiting Verification` (active, system), `Done` (done).
 - Households can rename, reorder, add, or archive statuses. Every status has a **kind**, so the app's logic (reminders, closing, verification) works with custom statuses.
 - System statuses (`Awaiting Verification`) can be renamed but not deleted.
+- Exactly one status is the default for new tasks. The database prevents a second default; status editing must also prevent zero (change the default in one transaction).
 - Moving a task into a `done`-kind status sets `closed_at`. Moving it out clears `closed_at`.
 
 ### 6.3 Verification flow
@@ -276,14 +277,14 @@ task-away/
 
 No dates are set. Each milestone ends with a working, demonstrable build.
 
-| Milestone                            | Deliverables                                                                                                                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **M0: Foundation**                   | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
-| **M1: Core tasks**                   | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
-| **M2: Collaboration**                | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
-| **M3: Recurrence and notifications** | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
-| **M4: PWA and polish**               | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
-| **v1.0 release**                     | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
+| Milestone                                        | Deliverables                                                                                                                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M0: Foundation**                               | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
+| **M1: Core tasks** ([detailed plan](m1-plan.md)) | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
+| **M2: Collaboration**                            | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
+| **M3: Recurrence and notifications**             | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
+| **M4: PWA and polish**                           | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
+| **v1.0 release**                                 | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
 
 ## 10. Quality and Security
 

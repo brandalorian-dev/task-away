@@ -1,14 +1,17 @@
 import { sql } from 'drizzle-orm';
 import {
+	bigint,
 	boolean,
 	check,
 	index,
+	integer,
 	jsonb,
 	pgEnum,
 	pgTable,
 	smallint,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid
 } from 'drizzle-orm/pg-core';
 
@@ -26,7 +29,7 @@ export type HouseholdSettings = {
 };
 
 export const defaultHouseholdSettings: HouseholdSettings = {
-	pinMinLength: 4
+	pinMinLength: 6 // M1-D11
 };
 
 /** One household per install: the primary key is pinned to 1. */
@@ -101,7 +104,172 @@ export const trustedDevice = pgTable(
 	(t) => [index('trusted_device_user_id_idx').on(t.userId)]
 );
 
+// ---------------------------------------------------------------------------------------------
+// Tasks (M1)
+// ---------------------------------------------------------------------------------------------
+
+/** What a status means to the app, so custom statuses (M4) keep reminders/closing working. */
+export const statusKind = pgEnum('status_kind', ['open', 'active', 'done']);
+
+export const status = pgTable(
+	'status',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		name: text('name').notNull(),
+		kind: statusKind('kind').notNull(),
+		sortOrder: integer('sort_order').notNull().default(0),
+		/**
+		 * The status new tasks start in. The partial unique index below prevents a second default;
+		 * keeping exactly one (never zero) is the job of status editing (M4), in a transaction.
+		 */
+		isDefault: boolean('is_default').notNull().default(false),
+		/** Built-in statuses the app relies on (e.g. Awaiting Verification in M2); not deletable. */
+		isSystem: boolean('is_system').notNull().default(false),
+		isArchived: boolean('is_archived').notNull().default(false),
+		...timestamps
+	},
+	(t) => [
+		uniqueIndex('status_single_default')
+			.on(t.isDefault)
+			.where(sql`${t.isDefault}`),
+		check('status_name_length', sql`char_length(${t.name}) between 1 and 40`)
+	]
+);
+
+export const CATEGORY_COLORS = [
+	'slate',
+	'red',
+	'amber',
+	'green',
+	'teal',
+	'blue',
+	'violet',
+	'pink'
+] as const;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
+
+export const category = pgTable(
+	'category',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		name: text('name').notNull(),
+		color: text('color').$type<CategoryColor>().notNull().default('slate'),
+		sortOrder: integer('sort_order').notNull().default(0),
+		isArchived: boolean('is_archived').notNull().default(false),
+		createdBy: uuid('created_by').references(() => user.id, { onDelete: 'set null' }),
+		...timestamps
+	},
+	(t) => [
+		uniqueIndex('category_name_unique_active')
+			.on(sql`lower(${t.name})`)
+			.where(sql`not ${t.isArchived}`),
+		check('category_name_length', sql`char_length(${t.name}) between 1 and 40`),
+		check(
+			'category_color_valid',
+			sql.raw(`color in (${CATEGORY_COLORS.map((c) => `'${c}'`).join(', ')})`)
+		)
+	]
+);
+
+export const task = pgTable(
+	'task',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		name: text('name').notNull(),
+		description: text('description').notNull().default(''),
+		statusId: uuid('status_id')
+			.notNull()
+			.references(() => status.id, { onDelete: 'restrict' }),
+		categoryId: uuid('category_id').references(() => category.id, { onDelete: 'set null' }),
+		/** The creator. Set once and never changed, even on reassignment (M1-D7). */
+		assignerId: uuid('assigner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		assigneeId: uuid('assignee_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		/** UTC instant. Date-only due dates are stored as 23:59 household-local time (D6). */
+		dueAt: timestamp('due_at', { withTimezone: true }),
+		dueHasTime: boolean('due_has_time').notNull().default(false),
+		/** Optimistic concurrency: every update must match and increment this (M1-D3). */
+		version: integer('version').notNull().default(1),
+		...timestamps,
+		closedAt: timestamp('closed_at', { withTimezone: true }),
+		/** Soft delete (M1-D2). */
+		deletedAt: timestamp('deleted_at', { withTimezone: true })
+	},
+	(t) => [
+		index('task_assignee_idx')
+			.on(t.assigneeId)
+			.where(sql`${t.deletedAt} is null`),
+		index('task_open_due_idx')
+			.on(t.dueAt)
+			.where(sql`${t.deletedAt} is null and ${t.closedAt} is null`),
+		check('task_name_length', sql`char_length(${t.name}) between 1 and 200`),
+		check('task_description_length', sql`char_length(${t.description}) <= 5000`),
+		// D19: a due time requires a due date.
+		check('task_due_time_requires_date', sql`not ${t.dueHasTime} or ${t.dueAt} is not null`)
+	]
+);
+
+export const comment = pgTable(
+	'comment',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		taskId: uuid('task_id')
+			.notNull()
+			.references(() => task.id, { onDelete: 'cascade' }),
+		authorId: uuid('author_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		body: text('body').notNull(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		editedAt: timestamp('edited_at', { withTimezone: true }),
+		deletedAt: timestamp('deleted_at', { withTimezone: true })
+	},
+	(t) => [
+		index('comment_task_idx').on(t.taskId, t.createdAt),
+		check('comment_body_length', sql`char_length(${t.body}) between 1 and 2000`)
+	]
+);
+
+export const taskEventType = pgEnum('task_event_type', [
+	'task.created',
+	'task.updated',
+	'task.deleted',
+	'task.restored',
+	'comment.added',
+	'comment.edited',
+	'comment.deleted'
+]);
+
+/** Append-only activity history. Payloads hold IDs; names are resolved when read. */
+export const taskEvent = pgTable(
+	'task_event',
+	{
+		/** Identity column so events order reliably even within the same millisecond. */
+		id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+		taskId: uuid('task_id')
+			.notNull()
+			.references(() => task.id, { onDelete: 'cascade' }),
+		actorId: uuid('actor_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'restrict' }),
+		type: taskEventType('type').notNull(),
+		payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('task_event_task_idx').on(t.taskId, t.id)]
+);
+
 export type Household = typeof household.$inferSelect;
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type UserRole = (typeof userRole.enumValues)[number];
+export type Status = typeof status.$inferSelect;
+export type StatusKind = (typeof statusKind.enumValues)[number];
+export type Category = typeof category.$inferSelect;
+export type Task = typeof task.$inferSelect;
+export type Comment = typeof comment.$inferSelect;
+export type TaskEvent = typeof taskEvent.$inferSelect;
+export type TaskEventType = (typeof taskEventType.enumValues)[number];
