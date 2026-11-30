@@ -13,8 +13,10 @@
 		form?: TaskFormResult | null;
 		saved?: boolean;
 		inDrawer?: boolean;
+		/** The list's query string, so deleting from the drawer returns to the same filters. */
+		listSearch?: string;
 	};
-	let { data, form = null, saved = false, inDrawer = false }: Props = $props();
+	let { data, form = null, saved = false, inDrawer = false, listSearch = '' }: Props = $props();
 
 	let localForm = $state<TaskFormResult | null>(null);
 	const result = $derived(inDrawer ? localForm : form);
@@ -48,7 +50,7 @@
 		await invalidateAll();
 		const fresh = await preloadData(href);
 		if (fresh.type === 'loaded' && fresh.status === 200) {
-			await replaceState(href, { taskDrawer: fresh.data as TaskPageData });
+			await replaceState(href, { taskDrawer: fresh.data as TaskPageData, listSearch });
 		}
 	}
 
@@ -65,8 +67,9 @@
 					await refreshDrawer();
 					toast('Saved.');
 				} else if (r.type === 'redirect') {
+					// Replace the drawer's history entry, so Back doesn't reopen a deleted task.
 					// eslint-disable-next-line svelte/no-navigation-without-resolve -- server-issued redirect
-					await goto(r.location);
+					await goto(r.location, { replaceState: true, invalidateAll: true });
 				} else if (r.type === 'failure') {
 					localForm = r.data as TaskFormResult;
 					if (r.status === 409) {
@@ -74,9 +77,11 @@
 						localForm = null;
 						await refreshDrawer();
 					}
-				} else if (r.type === 'error') {
+				} else if (r.type === 'error' && (r.status === 403 || r.status === 404)) {
 					toast('That task has changed or is no longer yours.');
-					await goto(resolve('/(app)'), { invalidateAll: true });
+					await goto(resolve('/(app)'), { replaceState: true, invalidateAll: true });
+				} else if (r.type === 'error') {
+					toast('Something went wrong. Please try again.');
 				}
 			} catch {
 				toast('Couldn’t reach the server. Check your connection and try again.');
@@ -151,29 +156,34 @@
 	{/if}
 
 	{#if canEdit}
-		<form
-			method="POST"
-			action="{href}?/update"
-			class="card flex flex-col gap-4"
-			use:enhance={handleSubmit}
-		>
-			<input type="hidden" name="version" value={t.version} />
-			<TaskFields
-				mode="edit"
-				{values}
-				errors={result?.errors ?? {}}
-				{editable}
-				options={data.options}
-				readOnly={{ name: t.name, description: t.description, dueLabel: t.dueLabel }}
-			/>
-			<button class="btn-primary self-start" disabled={submitting}>
-				{submitting ? 'Saving…' : 'Save changes'}
-			</button>
-		</form>
+		<!-- Keyed on the version: inputs keep what was typed (defaultValue), so a newer version of
+		     the task (after a save or a conflict) needs fresh inputs, not just a new hidden version. -->
+		{#key t.version}
+			<form
+				method="POST"
+				action="{href}?/update"
+				class="card flex flex-col gap-4"
+				use:enhance={handleSubmit}
+			>
+				<input type="hidden" name="version" value={t.version} />
+				<TaskFields
+					mode="edit"
+					{values}
+					errors={result?.errors ?? {}}
+					{editable}
+					options={data.options}
+					readOnly={{ name: t.name, description: t.description, dueLabel: t.dueLabel }}
+				/>
+				<button class="btn-primary self-start" disabled={submitting}>
+					{submitting ? 'Saving…' : 'Save changes'}
+				</button>
+			</form>
+		{/key}
 	{/if}
 
 	{#if p.delete}
 		<form method="POST" action="{href}?/delete" use:enhance={handleSubmit}>
+			<input type="hidden" name="listSearch" value={listSearch} />
 			<button
 				class="btn-secondary border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
 				disabled={submitting}

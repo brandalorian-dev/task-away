@@ -18,6 +18,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, type Tx } from '#lib/server/db/index.ts';
+import { createCategory } from '#lib/server/categories.ts';
 import {
 	category,
 	comment,
@@ -50,6 +51,8 @@ export type NewTask = {
 	/** Defaults to the actor. Children may only assign themselves (D2). */
 	assigneeId?: string | null;
 	categoryId?: string | null;
+	/** Creates this category (in the same transaction) and uses it instead of `categoryId`. */
+	newCategoryName?: string;
 	due?: DueFields;
 };
 
@@ -59,6 +62,8 @@ export type TaskPatch = {
 	description?: string;
 	statusId?: string;
 	categoryId?: string | null;
+	/** Creates this category (in the same transaction) and uses it instead of `categoryId`. */
+	newCategoryName?: string;
 	assigneeId?: string;
 	due?: DueFields;
 };
@@ -70,6 +75,7 @@ export const PATCH_ACTIONS: Record<keyof TaskPatch, TaskAction> = {
 	due: 'task:edit-details',
 	statusId: 'task:edit-status',
 	categoryId: 'task:edit-category',
+	newCategoryName: 'task:edit-category',
 	assigneeId: 'task:edit-assignment'
 };
 
@@ -213,6 +219,16 @@ async function assertActiveCategory(tx: Tx, categoryId: string): Promise<void> {
 	if (!row) throw new ValidationError({ categoryId: 'Choose an existing category.' });
 }
 
+/** Creates a category as part of a task save; a bad or duplicate name is a `newCategoryName` error. */
+async function createCategoryFor(tx: Tx, actor: Actor, name: string): Promise<string> {
+	try {
+		return (await createCategory(actor, { name }, tx)).id;
+	} catch (e) {
+		if (e instanceof ValidationError) throw new ValidationError({ newCategoryName: e.fields.name });
+		throw e;
+	}
+}
+
 async function loadStatus(tx: Tx, statusId: string) {
 	if (!isUuid(statusId)) throw new ValidationError({ statusId: 'Choose a valid status.' });
 	const [row] = await tx
@@ -262,14 +278,16 @@ export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 	const description = parseOrThrow(taskDescription, input.description ?? '', 'description');
 	// Forms send '' for "not set": no assignee means the actor, no category means none.
 	const assigneeId = input.assigneeId || actor.id;
-	const categoryId = input.categoryId || null;
+	const newCategoryName = input.newCategoryName?.trim();
 	assertCan(actor, { action: 'task:create', assigneeId });
 	const timeZone = await householdTimeZone();
 	const due = toDue(parseOrThrow(dueFieldsSchema, input.due ?? {}), timeZone);
 
 	return db.transaction(async (tx) => {
 		await assertAssignable(tx, assigneeId);
-		if (categoryId) await assertActiveCategory(tx, categoryId);
+		let categoryId = input.categoryId || null;
+		if (newCategoryName) categoryId = await createCategoryFor(tx, actor, newCategoryName);
+		else if (categoryId) await assertActiveCategory(tx, categoryId);
 		const defaultStatus = await resolveDefaultStatus(tx);
 
 		const [created] = await tx
@@ -344,8 +362,14 @@ export async function updateTask(
 			change('dueHasTime', due.dueHasTime, 'due');
 		}
 		if (patch.statusId !== undefined) change('statusId', patch.statusId, 'statusId');
-		if (patch.categoryId !== undefined)
+		const newCategoryName = patch.newCategoryName?.trim();
+		if (newCategoryName) {
+			// Checked before creating anything; the transaction undoes the category if the save fails.
+			assertCan(actor, { action: 'task:edit-category', task: ref(current) });
+			change('categoryId', await createCategoryFor(tx, actor, newCategoryName), 'categoryId');
+		} else if (patch.categoryId !== undefined) {
 			change('categoryId', patch.categoryId || null, 'categoryId');
+		}
 		if (patch.assigneeId !== undefined) change('assigneeId', patch.assigneeId, 'assigneeId');
 
 		// §4.2: one permission check per changed field.

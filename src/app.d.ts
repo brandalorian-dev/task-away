@@ -14,6 +14,8 @@ declare global {
 		interface PageState {
 			/** Task shown in the list's drawer (shallow routing). */
 			taskDrawer?: TaskPageData;
+			/** The list's query string when the drawer opened. */
+			listSearch?: string;
 		}
 		// interface Platform {}
 	}

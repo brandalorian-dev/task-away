@@ -1,6 +1,6 @@
 import { asc, count, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '#lib/server/db/index.ts';
+import { db, type Tx } from '#lib/server/db/index.ts';
 import { CATEGORY_COLORS, category, type CategoryColor } from '#lib/server/db/schema.ts';
 import { ValidationError } from '#lib/server/errors.ts';
 import { assertCan, type Actor } from '#lib/server/policy/index.ts';
@@ -26,17 +26,19 @@ export async function listActiveCategories(): Promise<CategoryOption[]> {
 /**
  * Creates a category (parents and children, D14). Without a color, the next palette color is
  * used so categories are easy to tell apart. Names are unique among active categories,
- * ignoring case; a clash is a field error on `name`.
+ * ignoring case; a clash is a field error on `name`. Pass `tx` to create it inside another write
+ * (a task save), so it is rolled back if that write fails.
  */
 export async function createCategory(
 	actor: Actor,
-	input: { name: string; color?: CategoryColor }
+	input: { name: string; color?: CategoryColor },
+	tx: Tx | typeof db = db
 ): Promise<CategoryOption> {
 	assertCan(actor, { action: 'category:create' });
 	const name = parseOrThrow(categoryName, input.name, 'name');
-	const [{ total }] = await db.select({ total: count() }).from(category);
+	const [{ total }] = await tx.select({ total: count() }).from(category);
 	const color = input.color ?? CATEGORY_COLORS[(total + 1) % CATEGORY_COLORS.length];
-	const [row] = await db
+	const [row] = await tx
 		.insert(category)
 		.values({ name, color, createdBy: actor.id })
 		.onConflictDoNothing()

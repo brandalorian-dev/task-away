@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { child, postForm, signIn, signInAs } from './helpers';
-import { closeDb, localDate, taskByName } from './db';
+import { closeDb, ensureCategory, localDate, seedTask, sql, taskByName } from './db';
 
 test.describe.configure({ mode: 'serial' });
 test.afterAll(closeDb);
@@ -143,6 +143,56 @@ test('deleting a task can be undone', async ({ page }) => {
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page.getByRole('status')).toHaveText('Task restored.');
 	await expect(page.getByRole('link', { name: 'Pay bills' })).toBeVisible();
+});
+
+test('after a conflict in the drawer, the fields show the latest version', async ({ page }) => {
+	await signIn(page);
+	await page.getByRole('link', { name: 'Science project' }).click();
+	const drawer = page.getByRole('dialog');
+	await drawer.getByLabel('Name').fill('My edit');
+	// Someone else renames it meanwhile.
+	await sql()`update task set name = 'Science fair', version = version + 1 where name = 'Science project'`;
+	await drawer.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByText('Someone else changed this task.')).toBeVisible();
+	await expect(drawer.getByLabel('Name')).toHaveValue('Science fair');
+	await sql()`update task set name = 'Science project', version = version + 1 where name = 'Science fair'`;
+});
+
+test('deleting from a filtered drawer keeps the filters, and Back does not reopen it', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.getByRole('list', { name: 'Who filter' }).getByRole('link', { name: 'Robin' }).click();
+	await expect(page).toHaveURL(/\?who=/);
+	const filtered = new URL(page.url()).searchParams.get('who');
+	await page.getByRole('link', { name: 'Walk the dog' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete task' }).click();
+	await expect(page.getByRole('status')).toContainText('Task deleted.');
+	expect(new URL(page.url()).searchParams.get('who')).toBe(filtered);
+
+	await page.goBack();
+	await expect(page).toHaveURL(/\?who=[^&]+$/);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.goForward();
+
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(page.getByRole('status')).toHaveText('Task restored.');
+	expect(new URL(page.url()).searchParams.get('who')).toBe(filtered);
+	await expect(page.getByRole('link', { name: 'Walk the dog' })).toBeVisible();
+});
+
+test('saving a task in an archived category keeps its category', async ({ page }) => {
+	await ensureCategory('Old stuff', 'slate');
+	await seedTask({ name: 'Sort the attic', assignee: child.username, category: 'Old stuff' });
+	await sql()`update category set is_archived = true where name = 'Old stuff'`;
+	await signIn(page);
+	const task = await taskByName('Sort the attic');
+	await page.goto(`/tasks/${task.id}`);
+	await expect(page.getByLabel('Category', { exact: true })).toHaveValue(/.+/);
+	await page.getByLabel('Details').fill('Boxes by the window');
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByRole('status')).toHaveText('Saved.');
+	await expect(page.locator('article header').getByText('Old stuff')).toBeVisible();
 });
 
 test('children cannot open a sibling’s task', async ({ page }) => {

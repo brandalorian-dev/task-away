@@ -8,7 +8,7 @@
 	import type { TaskPageData } from '#lib/components/tasks/types.ts';
 	import FilterChips from '#lib/components/tasks/FilterChips.svelte';
 	import TaskRow from '#lib/components/tasks/TaskRow.svelte';
-	import { listHref } from '#lib/components/tasks/list-query.ts';
+	import { listActionHref, listHref } from '#lib/components/tasks/list-query.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -25,14 +25,18 @@
 		const href = resolve('/(app)/tasks/[id]', { id });
 		const result = await preloadData(href);
 		if (result.type === 'loaded' && result.status === 200) {
-			await pushState(href, { taskDrawer: result.data as TaskPageData });
+			await pushState(href, {
+				taskDrawer: result.data as TaskPageData,
+				listSearch: page.url.search
+			});
 		} else {
 			await goto(href);
 		}
 	}
 
 	const newTaskHref = $derived(
-		resolve('/(app)/tasks/new') + (data.filters.who ? `?for=${data.filters.who}` : '')
+		resolve('/(app)/tasks/new') +
+			(data.filters.who ? `?${new URLSearchParams({ for: data.filters.who })}` : '')
 	);
 
 	const withParams = (changes: Record<string, string | undefined>) =>
@@ -103,7 +107,7 @@
 		class="mb-4 flex items-center justify-between gap-3 rounded-md bg-slate-800 p-3 text-sm text-white dark:bg-slate-200 dark:text-slate-900"
 	>
 		<span>Task deleted.</span>
-		<form method="POST" action="?/restore" use:enhance>
+		<form method="POST" action={listActionHref(page.url.search, 'restore')} use:enhance>
 			<input type="hidden" name="taskId" value={data.banner.deletedId} />
 			<button class="font-semibold underline">Undo</button>
 		</form>
@@ -250,6 +254,6 @@
 
 {#if page.state.taskDrawer}
 	<Drawer label={page.state.taskDrawer.task.name} onclose={() => history.back()}>
-		<TaskDetail data={page.state.taskDrawer} inDrawer />
+		<TaskDetail data={page.state.taskDrawer} inDrawer listSearch={page.state.listSearch} />
 	</Drawer>
 {/if}

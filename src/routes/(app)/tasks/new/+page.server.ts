@@ -29,7 +29,7 @@ export const actions: Actions = {
 	default: async ({ locals, request }) => {
 		const values = readTaskForm(await request.formData());
 		try {
-			await createTask(locals.user!, await toNewTask(locals.user!, values));
+			await createTask(locals.user!, toNewTask(values));
 		} catch (e) {
 			const failure = serviceFailure(e);
 			return fail(failure.status, { ...failure.data, values });

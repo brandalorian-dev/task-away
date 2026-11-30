@@ -236,6 +236,56 @@ describe('updateTask: versions, closing, history', () => {
 	});
 });
 
+describe('new categories created with a task (review fix)', () => {
+	async function categoryNames() {
+		return (await db.select({ name: category.name }).from(category)).map((c) => c.name);
+	}
+
+	it('creates the category with the task, preferring it over the picked one', async () => {
+		const chores = await newCategory();
+		const t = await createTask(child, {
+			name: 'Weed beds',
+			categoryId: chores.id,
+			newCategoryName: ' Garden '
+		});
+		const [garden] = await db.select().from(category).where(eq(category.name, 'Garden'));
+		expect(t.categoryId).toBe(garden.id);
+	});
+
+	it('leaves no category behind when the task save fails', async () => {
+		await expect(createTask(parent, { name: '', newCategoryName: 'Garden' })).rejects.toThrow(
+			ValidationError
+		);
+		const t = await createTask(parent, { name: 'x' });
+		await expect(
+			updateTask(parent, t.id, t.version + 1, { newCategoryName: 'Garden' })
+		).rejects.toThrow(ConflictError);
+		await expect(
+			updateTask(parent, t.id, t.version, { name: '', newCategoryName: 'Garden' })
+		).rejects.toThrow(ValidationError);
+		expect(await categoryNames()).toEqual([]);
+		// So the retry works.
+		const saved = await updateTask(parent, t.id, t.version, { newCategoryName: 'Garden' });
+		expect(saved.categoryId).toBeTruthy();
+	});
+
+	it('does not create a category for someone who may not change the category', async () => {
+		const t = await createTask(parent, { name: 'x', assigneeId: child.id });
+		await expect(
+			updateTask(sibling, t.id, t.version, { newCategoryName: 'Garden' })
+		).rejects.toThrow(NotFoundError);
+		expect(await categoryNames()).toEqual([]);
+	});
+
+	it('reports a duplicate name on the newCategoryName field', async () => {
+		await newCategory('Chores');
+		const attempt = createTask(parent, { name: 'x', newCategoryName: 'chores' });
+		await expect(attempt).rejects.toMatchObject({
+			fields: { newCategoryName: 'A category with that name already exists.' }
+		});
+	});
+});
+
 describe('delete and restore (M1-D2)', () => {
 	it('lets parents soft-delete and restore; deleted tasks vanish from reads', async () => {
 		const t = await createTask(parent, { name: 'Oops', assigneeId: child.id });

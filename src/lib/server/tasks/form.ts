@@ -1,10 +1,8 @@
 /**
  * Reading the task form (create and edit). Only fields present in the submission are used: the
  * edit form omits controls the viewer can't change, and the service ignores missing fields.
+ * Nothing is written here: a new category is created by the service, inside the task save.
  */
-import { createCategory } from '#lib/server/categories.ts';
-import { ValidationError } from '#lib/server/errors.ts';
-import type { Actor } from '#lib/server/policy/index.ts';
 import type { NewTask, TaskPatch } from './service.ts';
 
 export const TASK_FIELDS = [
@@ -29,40 +27,18 @@ export function readTaskForm(form: FormData): TaskFormValues {
 	return values;
 }
 
-/**
- * The category to use: a newly created one if "new category" was filled in, otherwise the chosen
- * one. `undefined` means "not submitted" (leave unchanged). Errors land on `newCategoryName`.
- */
-async function resolveCategoryId(
-	actor: Actor,
-	values: TaskFormValues
-): Promise<string | null | undefined> {
-	const newName = values.newCategoryName?.trim();
-	if (newName) {
-		try {
-			return (await createCategory(actor, { name: newName })).id;
-		} catch (e) {
-			if (e instanceof ValidationError) {
-				throw new ValidationError({ newCategoryName: e.fields.name });
-			}
-			throw e;
-		}
-	}
-	if (values.categoryId === undefined) return undefined;
-	return values.categoryId || null;
-}
-
-export async function toNewTask(actor: Actor, values: TaskFormValues): Promise<NewTask> {
+export function toNewTask(values: TaskFormValues): NewTask {
 	return {
 		name: values.name ?? '',
 		description: values.description ?? '',
 		assigneeId: values.assigneeId || null,
-		categoryId: (await resolveCategoryId(actor, values)) ?? null,
+		categoryId: values.categoryId || null,
+		newCategoryName: values.newCategoryName,
 		due: { dueDate: values.dueDate ?? '', dueTime: values.dueTime ?? '' }
 	};
 }
 
-export async function toTaskPatch(actor: Actor, values: TaskFormValues): Promise<TaskPatch> {
+export function toTaskPatch(values: TaskFormValues): TaskPatch {
 	const patch: TaskPatch = {};
 	if (values.name !== undefined) patch.name = values.name;
 	if (values.description !== undefined) patch.description = values.description;
@@ -71,7 +47,8 @@ export async function toTaskPatch(actor: Actor, values: TaskFormValues): Promise
 	if (values.dueDate !== undefined) {
 		patch.due = { dueDate: values.dueDate, dueTime: values.dueTime ?? '' };
 	}
-	const categoryId = await resolveCategoryId(actor, values);
-	if (categoryId !== undefined) patch.categoryId = categoryId;
+	if (values.categoryId !== undefined) patch.categoryId = values.categoryId || null;
+	// "New category" wins over the picker; the service creates it in the same transaction.
+	if (values.newCategoryName?.trim()) patch.newCategoryName = values.newCategoryName;
 	return patch;
 }
