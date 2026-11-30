@@ -276,14 +276,14 @@ task-away/
 
 No dates are set. Each milestone ends with a working, demonstrable build.
 
-| Milestone                            | Deliverables                                                                                                                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **M0: Foundation**                   | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
-| **M1: Core tasks**                   | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
-| **M2: Collaboration**                | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
-| **M3: Recurrence and notifications** | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
-| **M4: PWA and polish**               | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
-| **v1.0 release**                     | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
+| Milestone                                        | Deliverables                                                                                                                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M0: Foundation**                               | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
+| **M1: Core tasks** ([detailed plan](m1-plan.md)) | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
+| **M2: Collaboration**                            | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
+| **M3: Recurrence and notifications**             | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
+| **M4: PWA and polish**                           | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
+| **v1.0 release**                                 | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
 
 ## 10. Quality and Security
 
