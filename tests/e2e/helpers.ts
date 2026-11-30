@@ -15,9 +15,16 @@ export const BASE_URL = 'http://localhost:4173';
 /** Tests that change this password must change it back before they finish. */
 export const parent = { name: 'Alex', username: 'alex', password: 'correct horse battery' };
 
+/** Added by 03-family.e2e.ts; later files can sign in as this child. */
+export const child = { name: 'Sam', username: 'sam', pin: '246810' };
+
 export async function signIn(page: Page, password = parent.password) {
+	await signInAs(page, parent.username, password);
+}
+
+export async function signInAs(page: Page, username: string, password: string) {
 	await page.goto('/login');
-	await page.getByLabel('Username').fill(parent.username);
+	await page.getByLabel('Username').fill(username);
 	await page.getByLabel('Password or PIN').fill(password);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).not.toHaveURL(/\/login(\?|$)/);

@@ -11,6 +11,6 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	return {
 		user: locals.user,
 		household: { name: household.name, timeZone: household.timeZone },
-		nav: navItems()
+		nav: navItems(locals.user)
 	};
 };
