@@ -4,7 +4,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password.ts';
-import { passwordChangeLimiter } from '#lib/server/auth/rate-limit.ts';
+import { passwordChangeLimiter } from '#lib/server/auth/limiters.ts';
 import {
 	createSession,
 	invalidateUserSessions,

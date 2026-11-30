@@ -7,8 +7,11 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const isCurrent = (href: string) =>
-		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+	/** Exact match, or a sub-page of the item ('/family/x' for '/family', not '/family-settings'). */
+	const isCurrent = (href: string) => {
+		const path = page.url.pathname;
+		return href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
+	};
 	const showNav = $derived(data.nav.length > 1);
 </script>
 

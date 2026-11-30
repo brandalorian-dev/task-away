@@ -58,24 +58,3 @@ export class RateLimiter {
 		return this.hits.size < this.maxKeys;
 	}
 }
-
-const FIFTEEN_MINUTES = 15 * 60 * 1000;
-
-/** 10 attempts per 15 minutes per (username, client address), for untrusted devices. */
-export const loginLimiter = new RateLimiter(10, FIFTEEN_MINUTES);
-
-/**
- * 10 attempts per 15 minutes per trusted device. Trusted devices skip the shared limiters, so
- * someone hammering a username from elsewhere (even the same home network) can't lock its owner out
- * of a browser they already use.
- */
-export const deviceLimiter = new RateLimiter(10, FIFTEEN_MINUTES);
-
-/** 10 current-password checks per 15 minutes per user on the change-password form. */
-export const passwordChangeLimiter = new RateLimiter(10, FIFTEEN_MINUTES);
-
-/**
- * 50 attempts per 15 minutes per username from untrusted devices, regardless of address. Caps
- * brute force even if client addresses are spoofed or every request arrives from the same proxy.
- */
-export const usernameLimiter = new RateLimiter(50, FIFTEEN_MINUTES);

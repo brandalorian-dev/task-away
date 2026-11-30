@@ -1,13 +1,33 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
 	type Props = { displayName: string; role: 'parent' | 'child' };
 	let { displayName, role }: Props = $props();
 	const initial = $derived(displayName.trim().charAt(0).toUpperCase() || '?');
+
+	let menu = $state<HTMLDetailsElement>();
+	const close = () => {
+		if (menu) menu.open = false;
+	};
+	// The shell layout persists across client-side navigation, so close the menu explicitly.
+	afterNavigate(close);
+
+	function onWindowClick(event: MouseEvent) {
+		if (menu?.open && !menu.contains(event.target as Node)) close();
+	}
+	function onWindowKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && menu?.open) {
+			close();
+			menu.querySelector('summary')?.focus();
+		}
+	}
 </script>
 
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
+
 <!-- <details> keeps the menu usable without JavaScript. -->
-<details class="relative">
+<details class="relative" bind:this={menu}>
 	<summary
 		class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 hover:bg-slate-100 dark:hover:bg-slate-800 [&::-webkit-details-marker]:hidden"
 		aria-label="Account menu for {displayName}"

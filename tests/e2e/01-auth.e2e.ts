@@ -1,14 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { databaseUrl } from '../../playwright.config';
-import {
-	changePassword,
-	parent,
-	postForm,
-	rememberTrustedDevice,
-	signIn,
-	signOut
-} from './helpers';
+import { changePassword, parent, postForm, signIn, signOut } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -45,7 +38,6 @@ test('a fresh install redirects to setup and creates the household', async ({ br
 	await expect(page).toHaveURL('/');
 	await expect(page.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
 	await expect(page.getByText('The Testers', { exact: true })).toBeVisible();
-	await rememberTrustedDevice(context);
 	await context.close();
 });
 

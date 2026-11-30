@@ -118,7 +118,10 @@ export const status = pgTable(
 		name: text('name').notNull(),
 		kind: statusKind('kind').notNull(),
 		sortOrder: integer('sort_order').notNull().default(0),
-		/** The status new tasks start in. Exactly one. */
+		/**
+		 * The status new tasks start in. The partial unique index below prevents a second default;
+		 * keeping exactly one (never zero) is the job of status editing (M4), in a transaction.
+		 */
 		isDefault: boolean('is_default').notNull().default(false),
 		/** Built-in statuses the app relies on (e.g. Awaiting Verification in M2); not deletable. */
 		isSystem: boolean('is_system').notNull().default(false),

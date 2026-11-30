@@ -3,11 +3,16 @@ import { playwright } from '@vitest/browser-playwright';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { INTEGRATION_DATABASE_URL as integrationDatabaseUrl } from './tests/integration/config.ts';
 
 // SvelteKit resolves `$app/env/private` once, in the main Vitest process, so the database URL must
-// be set here (a per-project `env` only reaches the workers). Only integration tests touch the DB.
-if (process.env.VITEST) process.env.DATABASE_URL = integrationDatabaseUrl;
+// be set here (a per-project `env` only reaches the workers). Only integration tests touch the DB;
+// tests/integration/global-setup.ts creates and migrates it.
+// Keep this file free of imports from tests/: it is excluded from the Docker build context.
+if (process.env.VITEST) {
+	process.env.DATABASE_URL =
+		process.env.INTEGRATION_DATABASE_URL ??
+		'postgres://task_away:task_away@localhost:5433/task_away_integration_test';
+}
 
 export default defineConfig({
 	plugins: [

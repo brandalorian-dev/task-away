@@ -19,6 +19,17 @@ export function dismissToast(id: number): void {
 	if (index !== -1) toasts.splice(index, 1);
 }
 
+/** Runs a toast's action; if it fails, tells the user instead of failing silently. */
+export async function runToastAction(id: number, action: ToastAction): Promise<void> {
+	dismissToast(id);
+	try {
+		await action.run();
+	} catch (error) {
+		console.error('Toast action failed', error);
+		toast(`Couldn’t ${action.label.toLowerCase()}. Check your connection and try again.`);
+	}
+}
+
 export function toast(
 	message: string,
 	options: { action?: ToastAction; durationMs?: number } = {}

@@ -4,10 +4,10 @@
  */
 import postgres from 'postgres';
 import { runMigrations } from '../../src/lib/server/db/migrate.ts';
-import { INTEGRATION_DATABASE_URL } from './config.ts';
 
 export default async function setup(): Promise<void> {
-	const url = new URL(INTEGRATION_DATABASE_URL);
+	// Set by vite.config.ts for every Vitest run (from INTEGRATION_DATABASE_URL or the default).
+	const url = new URL(process.env.DATABASE_URL!);
 	const dbName = url.pathname.slice(1);
 	if (!dbName.endsWith('_test')) throw new Error(`Refusing to use "${dbName}": must end in _test`);
 

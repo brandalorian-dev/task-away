@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { dismissToast, toasts } from '#lib/components/toast.svelte.ts';
+	import { dismissToast, runToastAction, toasts } from '#lib/components/toast.svelte.ts';
 </script>
 
 <!-- Sits above the bottom nav on phones. -->
@@ -18,10 +18,7 @@
 				<button
 					type="button"
 					class="font-semibold text-indigo-300 underline-offset-2 hover:underline dark:text-indigo-700"
-					onclick={async () => {
-						dismissToast(t.id);
-						await action.run();
-					}}
+					onclick={() => runToastAction(t.id, action)}
 				>
 					{action.label}
 				</button>

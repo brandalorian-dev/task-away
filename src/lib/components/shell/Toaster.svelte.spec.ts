@@ -29,4 +29,19 @@ describe('Toaster', () => {
 		vi.advanceTimersByTime(1000);
 		await expect.element(page.getByText('Saved')).not.toBeInTheDocument();
 	});
+
+	it('tells the user when an action fails instead of failing silently', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		await render(Toaster);
+		toast('Task deleted', {
+			action: {
+				label: 'Undo',
+				run: () => Promise.reject(new Error('offline'))
+			}
+		});
+		await page.getByRole('button', { name: 'Undo' }).click();
+		await expect
+			.element(page.getByText('Couldn’t undo. Check your connection and try again.'))
+			.toBeInTheDocument();
+	});
 });

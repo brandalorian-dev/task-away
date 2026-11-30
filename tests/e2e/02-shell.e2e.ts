@@ -18,6 +18,23 @@ test('signed-in pages share the app shell with an account menu', async ({ page }
 	await signOut(page);
 });
 
+test('the account menu closes on outside click and on Escape', async ({ page }) => {
+	await signIn(page);
+	const menu = page.getByLabel(`Account menu for ${parent.name}`);
+	const changePassword = page.getByRole('link', { name: 'Change password' });
+
+	await menu.click();
+	await expect(changePassword).toBeVisible();
+	await page.getByRole('heading', { name: `Hi, ${parent.name}` }).click();
+	await expect(changePassword).toBeHidden();
+
+	await menu.click();
+	await expect(changePassword).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(changePassword).toBeHidden();
+	await expect(menu).toBeFocused();
+});
+
 test('the skip link moves focus to the main content', async ({ page }) => {
 	await signIn(page);
 	await page.goto('/'); // fresh page load, so focus starts at the top of the document
