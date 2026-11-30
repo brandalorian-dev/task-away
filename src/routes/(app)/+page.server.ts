@@ -5,7 +5,7 @@ import { listReturnHref } from '#lib/components/tasks/list-query.ts';
 import { serviceFailure } from '#lib/server/http.ts';
 import { listAssignableMembers } from '#lib/server/members.ts';
 import { can } from '#lib/server/policy/index.ts';
-import { buildListView, pickLocale } from '#lib/server/tasks/list-view.ts';
+import { buildListView, parsePage, pickLocale } from '#lib/server/tasks/list-view.ts';
 import { listCategories, listStatuses, listTasks, setTaskDone } from '#lib/server/tasks/service.ts';
 
 const COMPLETED_PAGE_SIZE = 50;
@@ -32,7 +32,7 @@ export const load: PageServerLoad = async ({ locals, url, request, parent }) => 
 		showCompleted: url.searchParams.get('completed') === 'all' || doneStatusSelected,
 		doneStatusSelected,
 		// Whole pages from 1 upward; each page is one slice of completed tasks.
-		page: Math.max(Math.floor(Number(url.searchParams.get('page'))) || 1, 1)
+		page: parsePage(url.searchParams.get('page'))
 	};
 
 	const list = await listTasks(actor, {

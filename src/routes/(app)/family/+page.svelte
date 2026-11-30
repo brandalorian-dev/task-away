@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
+	import { initialOf } from '#lib/shared/text.ts';
 	import { PASSWORD_MIN_LENGTH, PIN_MAX_LENGTH } from '#lib/shared/validation.ts';
 	import type { PageProps } from './$types';
 
@@ -53,7 +54,7 @@
 					class="flex size-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 font-semibold text-indigo-800 dark:bg-indigo-900 dark:text-indigo-100"
 					aria-hidden="true"
 				>
-					{m.displayName.charAt(0).toUpperCase()}
+					{initialOf(m.displayName)}
 				</span>
 				<div class="min-w-0 flex-1">
 					<p class="truncate font-medium">{m.displayName}</p>

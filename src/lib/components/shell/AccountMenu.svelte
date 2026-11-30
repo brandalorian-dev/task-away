@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { initialOf } from '#lib/shared/text.ts';
 
 	type Props = { displayName: string; role: 'parent' | 'child' };
 	let { displayName, role }: Props = $props();
-	const initial = $derived(displayName.trim().charAt(0).toUpperCase() || '?');
+	const initial = $derived(initialOf(displayName));
 
 	let menu = $state<HTMLDetailsElement>();
 	const close = () => {

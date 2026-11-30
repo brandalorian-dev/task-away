@@ -20,16 +20,26 @@
 			use:enhance={() => {
 				pending = true;
 				return async ({ result, update }) => {
-					if (result.type === 'failure' && result.status === 409) {
-						toast('Someone else just changed this task. Showing the latest.');
-						await invalidateAll();
-					} else if (result.type === 'failure') {
-						const message = (result.data as { message?: string } | undefined)?.message;
-						toast(message ?? 'Couldn’t update this task. Try again.');
-					} else {
-						await update({ reset: false });
+					try {
+						if (result.type === 'failure' && result.status === 409) {
+							toast('Someone else just changed this task. Showing the latest.');
+							await invalidateAll();
+						} else if (result.type === 'error') {
+							// 404/403: the task was reassigned, deleted, or is no longer ours to change.
+							// Refresh the list rather than replacing it with an error page.
+							toast('That task has changed or is no longer yours. Showing the latest.');
+							await invalidateAll();
+						} else if (result.type === 'failure') {
+							const message = (result.data as { message?: string } | undefined)?.message;
+							toast(message ?? 'Couldn’t update this task. Try again.');
+						} else {
+							await update({ reset: false });
+						}
+					} catch {
+						toast('Couldn’t reach the server. Check your connection and try again.');
+					} finally {
+						pending = false;
 					}
-					pending = false;
 				};
 			}}
 		>
@@ -38,8 +48,9 @@
 			<input type="hidden" name="done" value={row.done ? 'false' : 'true'} />
 			<button
 				class="flex size-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-indigo-600"
-				aria-label="Done: {row.name}"
-				aria-pressed={row.done}
+				role="checkbox"
+				aria-checked={row.done}
+				aria-labelledby="task-{row.id}-name"
 				disabled={pending}
 			>
 				<span
@@ -68,6 +79,7 @@
 
 	<div class="min-w-0 flex-1 py-1">
 		<p
+			id="task-{row.id}-name"
 			class="truncate font-medium {row.done
 				? 'text-slate-400 line-through dark:text-slate-500'
 				: ''}"

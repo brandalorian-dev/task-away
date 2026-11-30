@@ -56,10 +56,15 @@
 {/if}
 
 <header class="mb-4">
-	<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
-	<p class="text-slate-600 dark:text-slate-300">
-		{data.isParent ? 'Here’s what the family has on.' : 'Here’s what’s on your list.'}
-	</p>
+	{#if data.isParent}
+		<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
+		<p class="text-slate-600 dark:text-slate-300">Here’s what the family has on.</p>
+	{:else}
+		<h1 class="text-xl font-semibold">My tasks</h1>
+		<p class="text-slate-600 dark:text-slate-300">
+			Hi, {data.user.displayName}! Here’s what’s on your list.
+		</p>
+	{/if}
 </header>
 
 {#if form?.message}
@@ -86,7 +91,15 @@
 
 {#if isEmpty}
 	<div class="card text-center">
-		{#if data.isFiltered}
+		{#if data.filters.page > 1}
+			<p class="font-medium">No more completed tasks.</p>
+			<a
+				href={withParams({ page: undefined })}
+				class="mt-2 inline-block text-sm text-indigo-700 underline dark:text-indigo-300"
+			>
+				Back to the first page
+			</a>
+		{:else if data.isFiltered}
 			<p class="font-medium">No tasks match these filters.</p>
 			<a href="/" class="mt-2 inline-block text-sm text-indigo-700 underline dark:text-indigo-300">
 				Clear filters
@@ -143,7 +156,7 @@
 				data-sveltekit-noscroll
 				class="text-indigo-700 underline dark:text-indigo-300"
 			>
-				Newer completed tasks
+				{data.filters.showCompleted ? 'Newer completed tasks' : 'Previous'}
 			</a>
 		{/if}
 		{#if data.hasMoreCompleted}
@@ -152,7 +165,7 @@
 				data-sveltekit-noscroll
 				class="text-indigo-700 underline dark:text-indigo-300"
 			>
-				Older completed tasks
+				{data.filters.showCompleted ? 'Older completed tasks' : 'More done today'}
 			</a>
 		{/if}
 		{#if data.filters.doneStatusSelected}

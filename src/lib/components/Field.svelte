@@ -41,7 +41,7 @@
 			{id}
 			{name}
 			{type}
-			{value}
+			defaultValue={value}
 			{autocomplete}
 			{required}
 			aria-invalid={error ? 'true' : undefined}

@@ -4,6 +4,7 @@
  * Pure (no I/O) so it can be unit-tested with a fixed clock.
  */
 import { dueBucket, formatDue, type DueBucket } from '#lib/server/due-date.ts';
+import { initialOf } from '#lib/shared/text.ts';
 import type { TaskList, TaskListItem } from './service.ts';
 
 export type TaskRow = {
@@ -52,7 +53,7 @@ function toRow(item: TaskListItem, opts: ListViewOptions, overdue: boolean): Tas
 		assignee: opts.showAssignee
 			? {
 					displayName: item.assignee.displayName,
-					initial: item.assignee.displayName.trim().charAt(0).toUpperCase() || '?'
+					initial: initialOf(item.assignee.displayName)
 				}
 			: null
 	};
@@ -105,4 +106,13 @@ export function pickLocale(acceptLanguage: string | null): string {
 		}
 	}
 	return 'en-US';
+}
+
+/** Far beyond any household's history; keeps the offset a sane integer. */
+export const MAX_PAGE = 100_000;
+
+/** Whole page number from 1 to MAX_PAGE; anything else (NaN, Infinity, 2.5, 1e20) means 1. */
+export function parsePage(value: string | null): number {
+	const n = Number(value);
+	return Number.isSafeInteger(n) && n >= 1 && n <= MAX_PAGE ? n : 1;
 }

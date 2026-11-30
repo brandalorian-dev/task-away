@@ -223,6 +223,23 @@ async function loadStatus(tx: Tx, statusId: string) {
 	return row;
 }
 
+/**
+ * The usable default status. If it has been archived (status editing arrives in M4 and must
+ * prevent this), fall back to the first open status so creating and reopening never fail.
+ */
+async function resolveDefaultStatus(executor: Tx | typeof db) {
+	const [row] = await executor
+		.select()
+		.from(status)
+		.where(
+			and(eq(status.isArchived, false), or(eq(status.isDefault, true), eq(status.kind, 'open')))
+		)
+		.orderBy(desc(status.isDefault), asc(status.sortOrder), asc(status.id))
+		.limit(1);
+	if (!row) throw new Error('No usable default status configured');
+	return row;
+}
+
 /** JSON-safe value for event payloads. */
 const toJson = (v: unknown) => (v instanceof Date ? v.toISOString() : v);
 
@@ -253,8 +270,7 @@ export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 	return db.transaction(async (tx) => {
 		await assertAssignable(tx, assigneeId);
 		if (categoryId) await assertActiveCategory(tx, categoryId);
-		const [defaultStatus] = await tx.select().from(status).where(eq(status.isDefault, true));
-		if (!defaultStatus) throw new Error('No default status configured');
+		const defaultStatus = await resolveDefaultStatus(tx);
 
 		const [created] = await tx
 			.insert(task)
@@ -445,14 +461,23 @@ export async function listTasks(
 	if (!can(actor, { action: 'task:view-all' })) conditions.push(eq(task.assigneeId, actor.id));
 	else if (filters.assigneeId) conditions.push(idFilter(task.assigneeId, filters.assigneeId));
 	if (filters.categoryId) conditions.push(idFilter(task.categoryId, filters.categoryId));
-	if (filters.statusId) conditions.push(idFilter(task.statusId, filters.statusId));
+	// The status filter narrows open tasks. Completed tasks stay visible regardless (so ticking a
+	// task done in a filtered view doesn't make it vanish, M1-D12), unless the filter is itself a
+	// done status, in which case it narrows the completed list instead.
+	const statusFilter = filters.statusId ? idFilter(task.statusId, filters.statusId) : undefined;
+	const filterIsDone =
+		filters.statusId !== undefined &&
+		isUuid(filters.statusId) &&
+		(await db.select({ kind: status.kind }).from(status).where(eq(status.id, filters.statusId)))[0]
+			?.kind === 'done';
 
 	const open = await listSelect()
-		.where(and(...conditions, isNull(task.closedAt)))
+		.where(and(...conditions, isNull(task.closedAt), filterIsDone ? sql`false` : statusFilter))
 		.orderBy(sql`${task.dueAt} asc nulls last`, asc(task.createdAt));
 
 	const limit = filters.completedLimit ?? 50;
 	const completedConditions = [...conditions, isNotNull(task.closedAt)];
+	if (filterIsDone && statusFilter) completedConditions.push(statusFilter);
 	if (filters.completed !== 'all') {
 		completedConditions.push(gte(task.closedAt, startOfLocalDay(timeZone, now)));
 	}
@@ -644,18 +669,7 @@ export async function doneStatusId(): Promise<string> {
 
 /** The status new tasks start in (and that reopened tasks return to). */
 export async function defaultStatusId(): Promise<string> {
-	// The usable default; if it has been archived (status editing arrives in M4 and must prevent
-	// this), fall back to the first open status so reopening never fails.
-	const [row] = await db
-		.select({ id: status.id })
-		.from(status)
-		.where(
-			and(eq(status.isArchived, false), or(eq(status.isDefault, true), eq(status.kind, 'open')))
-		)
-		.orderBy(desc(status.isDefault), asc(status.sortOrder), asc(status.id))
-		.limit(1);
-	if (!row) throw new Error('No usable default status configured');
-	return row.id;
+	return (await resolveDefaultStatus(db)).id;
 }
 
 /** Quick toggle from the list: mark done, or reopen to the default status. */
