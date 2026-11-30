@@ -5,9 +5,9 @@ import { closeDb, ensureCategory, localDate, seedTask, sql, taskByName } from '.
 test.describe.configure({ mode: 'serial' });
 test.afterAll(closeDb);
 
-async function openNewTask(page: Page) {
+async function openNewTask(page: Page, url: string | RegExp = '/tasks/new') {
 	await page.getByRole('link', { name: '+ New task' }).click();
-	await expect(page).toHaveURL('/tasks/new');
+	await expect(page).toHaveURL(url);
 }
 
 test('a parent creates a task for a child with a due time and a new category', async ({ page }) => {
@@ -193,6 +193,89 @@ test('saving a task in an archived category keeps its category', async ({ page }
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect(page.getByRole('status')).toHaveText('Saved.');
 	await expect(page.locator('article header').getByText('Old stuff')).toBeVisible();
+});
+
+test('clicking inside the drawer keeps it open; clicking the backdrop closes it', async ({
+	page
+}) => {
+	// Tall enough that the panel has empty space below the form: that space is the <dialog>
+	// element itself, which is what used to be mistaken for the backdrop.
+	await page.setViewportSize({ width: 1280, height: 1600 });
+	await signIn(page);
+	await page.getByRole('link', { name: 'Science project' }).click();
+	const drawer = page.getByRole('dialog', { name: 'Science project' });
+	await drawer.getByLabel('Name').fill('Unsaved edit');
+	const box = (await drawer.boundingBox())!;
+	await page.mouse.click(box.x + 20, box.y + box.height - 5);
+	await expect(drawer).toBeVisible();
+	await expect(drawer.getByLabel('Name')).toHaveValue('Unsaved edit');
+	await page.mouse.click(5, 5);
+	await expect(drawer).toBeHidden();
+	await expect(page).toHaveURL('/');
+});
+
+async function filterByRobin(page: Page) {
+	await page.getByRole('list', { name: 'Who filter' }).getByRole('link', { name: 'Robin' }).click();
+	await expect(page).toHaveURL(/\?who=/);
+	return new URL(page.url()).searchParams.get('who');
+}
+
+test('New task returns to the filtered list it was opened from', async ({ page }) => {
+	await signIn(page);
+	const who = await filterByRobin(page);
+	await openNewTask(page, /\/tasks\/new\?for=.+&list=/);
+	await expect(page.getByLabel('Assigned to')).toHaveValue(who!);
+	await page.getByLabel('Name').fill('Feed the fish');
+	await page.getByRole('button', { name: 'Add task' }).click();
+	await expect(page.getByRole('status')).toHaveText('Task added.');
+	const url = new URL(page.url());
+	expect(url.searchParams.get('who')).toBe(who);
+	expect(url.searchParams.get('created')).toBe('1');
+	await expect(page.getByRole('link', { name: 'Feed the fish' })).toBeVisible();
+});
+
+test('the full task page keeps the list filters through save, back, and delete', async ({
+	page
+}) => {
+	await signIn(page);
+	const who = await filterByRobin(page);
+	const href = await page.getByRole('link', { name: 'Feed the fish' }).getAttribute('href');
+	await page.goto(href!);
+	await page.getByLabel('Details').fill('Two pinches');
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByRole('status')).toHaveText('Saved.');
+	await expect(page.getByRole('link', { name: '← All tasks' })).toHaveAttribute(
+		'href',
+		`/?who=${who}`
+	);
+	await page.getByRole('button', { name: 'Delete task' }).click();
+	await expect(page.getByRole('status')).toContainText('Task deleted.');
+	expect(new URL(page.url()).searchParams.get('who')).toBe(who);
+});
+
+test('a task that vanishes while open in the drawer returns to the filtered list', async ({
+	page
+}) => {
+	await signIn(page);
+	const who = await filterByRobin(page);
+	await page.getByRole('link', { name: 'Walk the dog' }).click();
+	await expect(page.getByRole('dialog', { name: 'Walk the dog' })).toBeVisible();
+	await sql()`update task set deleted_at = now() where name = 'Walk the dog'`;
+	try {
+		await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('That task has changed or is no longer yours.')).toBeVisible();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		expect(new URL(page.url()).searchParams.get('who')).toBe(who);
+	} finally {
+		await sql()`update task set deleted_at = null where name = 'Walk the dog'`;
+	}
+});
+
+test('an update without a version is a bad request, not a conflict', async ({ page }) => {
+	await signIn(page);
+	const task = await taskByName('Science project');
+	const res = await postForm(page.request, `/tasks/${task.id}?/update`, { name: 'x' });
+	expect(res.status()).toBe(400);
 });
 
 test('children cannot open a sibling’s task', async ({ page }) => {

@@ -3,6 +3,7 @@
 	import { goto, invalidateAll, preloadData, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from '#lib/components/toast.svelte.ts';
+	import { listReturnHref } from './list-query.ts';
 	import { CATEGORY_DOT } from './category-colors.ts';
 	import TaskFields from './TaskFields.svelte';
 	import type { TaskFormResult, TaskPageData } from './types.ts';
@@ -43,7 +44,11 @@
 	const href = $derived(resolve('/(app)/tasks/[id]', { id: t.id }));
 	let submitting = $state(false);
 
-	/** Re-load this task into the drawer (after a save or a conflict) and refresh the list. */
+	/**
+	 * Re-load this task into the drawer (after a save or a conflict) and refresh the list. If it
+	 * can't be shown any more (deleted, hidden, signed out), leave the drawer for the full page,
+	 * which shows the right error or sign-in, instead of keeping a stale version.
+	 */
 	async function refreshDrawer() {
 		// Invalidate first: it refreshes the list behind the drawer and clears SvelteKit's preload
 		// cache, which would otherwise hand back the task as it was when the drawer opened.
@@ -51,6 +56,8 @@
 		const fresh = await preloadData(href);
 		if (fresh.type === 'loaded' && fresh.status === 200) {
 			await replaceState(href, { taskDrawer: fresh.data as TaskPageData, listSearch });
+		} else {
+			await goto(href, { replaceState: true });
 		}
 	}
 
@@ -79,7 +86,8 @@
 					}
 				} else if (r.type === 'error' && (r.status === 403 || r.status === 404)) {
 					toast('That task has changed or is no longer yours.');
-					await goto(resolve('/(app)'), { replaceState: true, invalidateAll: true });
+					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the list, filters kept
+					await goto(listReturnHref(listSearch), { replaceState: true, invalidateAll: true });
 				} else if (r.type === 'error') {
 					toast('Something went wrong. Please try again.');
 				}
@@ -166,6 +174,7 @@
 				use:enhance={handleSubmit}
 			>
 				<input type="hidden" name="version" value={t.version} />
+				<input type="hidden" name="listSearch" value={listSearch} />
 				<TaskFields
 					mode="edit"
 					{values}

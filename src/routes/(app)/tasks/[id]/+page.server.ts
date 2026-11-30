@@ -1,7 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import type { TaskPageData } from '#lib/components/tasks/types.ts';
-import { listReturnHref } from '#lib/components/tasks/list-query.ts';
+import {
+	LIST_PARAM,
+	listReturnHref,
+	withBanner,
+	withListContext
+} from '#lib/components/tasks/list-query.ts';
 import { listActiveCategories } from '#lib/server/categories.ts';
 import { NotFoundError } from '#lib/server/errors.ts';
 import { serviceFailure } from '#lib/server/http.ts';
@@ -48,14 +53,26 @@ export const load: PageServerLoad = async ({ params, locals, parent, request, ur
 		statuses.push({ ...task.status, name: `${task.status.name} (archived)` });
 	}
 	const data: TaskPageData = { task, options: { members: memberOptions, categories, statuses } };
-	return { ...data, saved: url.searchParams.has('saved') };
+	return {
+		...data,
+		saved: url.searchParams.has('saved'),
+		listSearch: url.searchParams.get(LIST_PARAM) ?? ''
+	};
 };
+
+function formString(form: FormData, key: string): string {
+	const value = form.get(key);
+	return typeof value === 'string' ? value : '';
+}
 
 export const actions: Actions = {
 	update: async ({ params, locals, request }) => {
 		const form = await request.formData();
 		const values = readTaskForm(form);
-		const version = Number(form.get('version'));
+		const rawVersion = form.get('version');
+		// A missing or blank version must not become 0 and pass as a (stale) version.
+		const version =
+			typeof rawVersion === 'string' && /^\d{1,15}$/.test(rawVersion) ? Number(rawVersion) : NaN;
 		if (!Number.isSafeInteger(version)) return fail(400, { values, message: 'Invalid request.' });
 		try {
 			await updateTask(locals.user!, params.id, version, toTaskPatch(values));
@@ -63,18 +80,20 @@ export const actions: Actions = {
 			const failure = serviceFailure(e);
 			return fail(failure.status, { ...failure.data, values });
 		}
-		redirect(303, `/tasks/${params.id}?saved=1`);
+		redirect(
+			303,
+			withListContext(`/tasks/${params.id}`, formString(form, 'listSearch'), { saved: '1' })
+		);
 	},
 
 	delete: async ({ params, locals, request }) => {
-		const listSearch = (await request.formData()).get('listSearch');
+		const listSearch = formString(await request.formData(), 'listSearch');
 		try {
 			await deleteTask(locals.user!, params.id);
 		} catch (e) {
 			return serviceFailure(e);
 		}
-		// Back to the list the drawer was opened from, filters intact (rebuilt, never trusted as a URL).
-		const back = listReturnHref(typeof listSearch === 'string' ? listSearch : '');
-		redirect(303, `${back}${back.includes('?') ? '&' : '?'}deleted=${params.id}`);
+		// Back to the list the task was opened from, filters intact (rebuilt, never trusted as a URL).
+		redirect(303, withBanner(listReturnHref(listSearch), 'deleted', params.id));
 	}
 };

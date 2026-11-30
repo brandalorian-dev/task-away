@@ -8,7 +8,7 @@
 	import type { TaskPageData } from '#lib/components/tasks/types.ts';
 	import FilterChips from '#lib/components/tasks/FilterChips.svelte';
 	import TaskRow from '#lib/components/tasks/TaskRow.svelte';
-	import { listActionHref, listHref } from '#lib/components/tasks/list-query.ts';
+	import { listActionHref, listHref, withListContext } from '#lib/components/tasks/list-query.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -35,8 +35,7 @@
 	}
 
 	const newTaskHref = $derived(
-		resolve('/(app)/tasks/new') +
-			(data.filters.who ? `?${new URLSearchParams({ for: data.filters.who })}` : '')
+		withListContext(resolve('/(app)/tasks/new'), page.url.search, { for: data.filters.who })
 	);
 
 	const withParams = (changes: Record<string, string | undefined>) =>
@@ -126,7 +125,7 @@
 			</p>
 		{/if}
 	</div>
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus ?for= -->
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus ?for= and ?list= -->
 	<a href={newTaskHref} class="btn-primary shrink-0">+ New task</a>
 </header>
 

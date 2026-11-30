@@ -19,7 +19,7 @@ Postgres, Tailwind. Plans and decisions: `docs/proj-mgmt/project-plan.md` (D1–
 - Services (`src/lib/server/tasks/service.ts` etc.) own all writes, in one transaction per user action. Anything a save creates (e.g. a new category) is created inside that transaction so a failed save leaves nothing behind.
 - Service errors: `ValidationError(fields)`, `NotFoundError` (also for tasks the actor may not see, D12), `ConflictError` (stale `version`), `ForbiddenError`. Routes map them with `serviceFailure` from `src/lib/server/http.ts`.
 - Forms send `''` for "not set". Validate IDs with `isUuid` before they reach SQL.
-- Every page must work without JavaScript (form actions, post-redirect-get); `use:enhance` only improves it. List filters live in the URL; use the helpers in `src/lib/components/tasks/list-query.ts` to keep them through actions and redirects.
+- Every page must work without JavaScript (form actions, post-redirect-get); `use:enhance` only improves it. List filters live in the URL; use the helpers in `src/lib/components/tasks/list-query.ts` to keep them through actions and redirects. Pages opened from the list get the list's query via `withListContext` (a `list` URL parameter, then a hidden `listSearch` field) and return with `listReturnHref` (+ `withBanner`).
 - Svelte inputs use `defaultValue`, not `value` (hydration would wipe typed text). Because of that, re-key a form (`{#key version}`) when its data must replace what's on screen.
 - Shallow-routed drawer: call `invalidateAll()` before `preloadData()` (the preload cache is stale otherwise), and leave the drawer with `replaceState: true` when its task is gone.
 - `vite.config.ts` must not import from `tests/` (excluded by `.dockerignore`, breaks the image build).

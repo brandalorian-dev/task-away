@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { resolve } from '$app/paths';
+	import { listReturnHref } from '#lib/components/tasks/list-query.ts';
 	import TaskFields from '#lib/components/tasks/TaskFields.svelte';
 	import type { PageProps } from './$types';
 
@@ -12,9 +12,14 @@
 <svelte:head><title>New task · Task Away</title></svelte:head>
 
 <p class="mb-4">
-	<a href={resolve('/(app)')} class="text-sm text-indigo-700 underline dark:text-indigo-300">
+	<!-- eslint-disable svelte/no-navigation-without-resolve -- the list, filters kept -->
+	<a
+		href={listReturnHref(data.listSearch)}
+		class="text-sm text-indigo-700 underline dark:text-indigo-300"
+	>
 		← All tasks
 	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 </p>
 <h1 class="mb-4 text-xl font-semibold">New task</h1>
 
@@ -41,6 +46,7 @@
 		};
 	}}
 >
+	<input type="hidden" name="listSearch" value={data.listSearch} />
 	<TaskFields
 		mode="create"
 		{values}

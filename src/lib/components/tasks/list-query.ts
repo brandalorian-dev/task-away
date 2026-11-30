@@ -36,3 +36,31 @@ export function listHref(search: string, changes: Record<string, string | undefi
 	const query = params.toString();
 	return query ? `/?${query}` : '/';
 }
+
+/**
+ * Pages opened from the list (a task, New task) carry the list's query in a `list` parameter
+ * and a hidden `listSearch` form field, so saving, deleting or going back returns to the same
+ * filtered list. It is only ever rebuilt into a list URL, never followed as a URL.
+ */
+export const LIST_PARAM = 'list';
+
+/** `path` with the list's filters attached (and any extra parameters, e.g. `for`). */
+export function withListContext(
+	path: string,
+	search: string,
+	extra: Record<string, string | undefined> = {}
+): string {
+	const params = new URLSearchParams();
+	for (const [key, value] of Object.entries(extra)) if (value) params.set(key, value);
+	const list = listParams(search);
+	list.delete('page');
+	const query = list.toString();
+	if (query) params.set(LIST_PARAM, query);
+	const all = params.toString();
+	return all ? `${path}?${all}` : path;
+}
+
+/** Adds a one-off banner flag (e.g. `created`) to a list URL from `listReturnHref`. */
+export function withBanner(href: string, key: string, value = '1'): string {
+	return `${href}${href.includes('?') ? '&' : '?'}${key}=${encodeURIComponent(value)}`;
+}

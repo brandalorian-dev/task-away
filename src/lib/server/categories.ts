@@ -1,4 +1,4 @@
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, type Tx } from '#lib/server/db/index.ts';
 import { CATEGORY_COLORS, category, type CategoryColor } from '#lib/server/db/schema.ts';
@@ -24,11 +24,29 @@ export async function listActiveCategories(): Promise<CategoryOption[]> {
 }
 
 /**
- * Creates a category (parents and children, D14). Without a color, the next palette color is
- * used so categories are easy to tell apart. Names are unique among active categories,
+ * Creates a category (parents and children, D14). Without a color, it gets the automatic color
+ * used least among active categories (first in palette order on ties), so the categories people
+ * see are easy to tell apart. Names are unique among active categories,
  * ignoring case; a clash is a field error on `name`. Pass `tx` to create it inside another write
  * (a task save), so it is rolled back if that write fails.
  */
+/** Colors picked automatically. Slate is left out: it looks like "no category" in the list. */
+export const AUTO_COLORS = CATEGORY_COLORS.filter((c) => c !== 'slate');
+
+async function leastUsedColor(tx: Tx | typeof db): Promise<CategoryColor> {
+	const active = await tx
+		.select({ color: category.color })
+		.from(category)
+		.where(eq(category.isArchived, false));
+	const uses = new Map<string, number>();
+	for (const { color } of active) uses.set(color, (uses.get(color) ?? 0) + 1);
+	let best: CategoryColor = AUTO_COLORS[0];
+	for (const color of AUTO_COLORS) {
+		if ((uses.get(color) ?? 0) < (uses.get(best) ?? 0)) best = color;
+	}
+	return best;
+}
+
 export async function createCategory(
 	actor: Actor,
 	input: { name: string; color?: CategoryColor },
@@ -36,8 +54,7 @@ export async function createCategory(
 ): Promise<CategoryOption> {
 	assertCan(actor, { action: 'category:create' });
 	const name = parseOrThrow(categoryName, input.name, 'name');
-	const [{ total }] = await tx.select({ total: count() }).from(category);
-	const color = input.color ?? CATEGORY_COLORS[(total + 1) % CATEGORY_COLORS.length];
+	const color = input.color ?? (await leastUsedColor(tx));
 	const [row] = await tx
 		.insert(category)
 		.values({ name, color, createdBy: actor.id })
