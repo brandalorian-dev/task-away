@@ -57,6 +57,64 @@ export const changePasswordSchema = z
 		message: 'Choose a password different from your current one.'
 	});
 
+export const PIN_MAX_LENGTH = 12;
+export const DEFAULT_PIN_MIN_LENGTH = 6;
+
+/**
+ * The household's minimum PIN length, clamped to 1–PIN_MAX_LENGTH. Settings are stored as JSON,
+ * so never trust the raw value (a minimum above the maximum would make every PIN invalid).
+ */
+export function effectivePinMinLength(value: unknown): number {
+	if (typeof value !== 'number' || !Number.isInteger(value)) return DEFAULT_PIN_MIN_LENGTH;
+	return Math.min(Math.max(value, 1), PIN_MAX_LENGTH);
+}
+
+/**
+ * Adding a family member (M1-D1). Parents always use a password; children use a PIN
+ * (digits only, `pinMinLength`–12) or a password.
+ */
+export function memberSchema(pinMinLengthSetting: unknown) {
+	const pinMinLength = effectivePinMinLength(pinMinLengthSetting);
+	return z
+		.object({
+			displayName,
+			username,
+			role: z.enum(['parent', 'child'], { message: 'Choose parent or child.' }),
+			credentialKind: z
+				.enum(['password', 'pin'], { message: 'Choose PIN or password.' })
+				.default('password'),
+			secret: z.string().max(PASSWORD_MAX_LENGTH),
+			confirmSecret: z.string()
+		})
+		.transform((v) => (v.role === 'parent' ? { ...v, credentialKind: 'password' as const } : v))
+		.superRefine((v, ctx) => {
+			if (v.credentialKind === 'pin') {
+				if (!new RegExp(`^\\d{${pinMinLength},${PIN_MAX_LENGTH}}$`).test(v.secret)) {
+					ctx.addIssue({
+						code: 'custom',
+						path: ['secret'],
+						message: `PINs are ${pinMinLength}–${PIN_MAX_LENGTH} digits.`
+					});
+				}
+			} else if (v.secret.length < PASSWORD_MIN_LENGTH) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['secret'],
+					message: `At least ${PASSWORD_MIN_LENGTH} characters.`
+				});
+			}
+			if (v.secret !== v.confirmSecret) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['confirmSecret'],
+					message: v.credentialKind === 'pin' ? 'PINs do not match.' : 'Passwords do not match.'
+				});
+			}
+		});
+}
+
+export type MemberInput = z.infer<ReturnType<typeof memberSchema>>;
+
 export const loginSchema = z.object({
 	username: z.string().trim().toLowerCase().min(1, 'Required.').max(32),
 	password: z.string().min(1, 'Required.').max(PASSWORD_MAX_LENGTH)

@@ -4,6 +4,7 @@ import {
 	dueFieldsSchema,
 	formatDue,
 	isToday,
+	startOfLocalDay,
 	recomputeDateOnly,
 	toDue,
 	toDueFields
@@ -151,5 +152,12 @@ describe('formatDue', () => {
 
 	it('is empty without a due date', () => {
 		expect(formatDue({ dueAt: null, dueHasTime: false }, CHICAGO)).toBe('');
+	});
+});
+
+describe('startOfLocalDay', () => {
+	it('returns household midnight as a UTC instant', () => {
+		const now = new Date('2026-12-01T03:00:00Z'); // Nov 30, 21:00 in Chicago
+		expect(iso(startOfLocalDay(CHICAGO, now))).toBe('2026-11-30T06:00:00.000Z');
 	});
 });

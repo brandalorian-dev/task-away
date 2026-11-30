@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { enhance } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
-	import { isValidTimeZone } from '#lib/shared/validation.ts';
+	import { isValidTimeZone, PASSWORD_MIN_LENGTH } from '#lib/shared/validation.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -107,7 +107,7 @@
 				type="password"
 				error={errors.password}
 				autocomplete="new-password"
-				hint="At least 8 characters."
+				hint="At least {PASSWORD_MIN_LENGTH} characters."
 			/>
 			<Field
 				label="Confirm password"

@@ -159,3 +159,9 @@ export function formatDue(
 	}).format(due.dueAt);
 	return `${day}, ${time}`;
 }
+
+/** The instant the current household-local day began (for "completed today", M1-D12). */
+export function startOfLocalDay(timeZone: string, now = new Date()): Date {
+	const start = toInstant(now).toZonedDateTimeISO(timeZone).startOfDay();
+	return new Date(start.epochMilliseconds);
+}

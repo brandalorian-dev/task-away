@@ -41,14 +41,26 @@ export type GlobalAction =
 	| 'status:manage'
 	| 'household:manage';
 
+/** Actions on a comment. The actor must also be able to see the comment's task. */
+export type CommentAction = 'comment:edit' | 'comment:delete';
+export type CommentRef = { authorId: string };
+
 export type PolicyCheck =
 	| { action: 'task:create'; assigneeId: string }
 	| { action: TaskAction; task: TaskRef }
+	| { action: CommentAction; comment: CommentRef; task: TaskRef }
 	| { action: GlobalAction };
 
 const isParent = (actor: Actor) => actor.role === 'parent';
 
 export function can(actor: Actor, check: PolicyCheck): boolean {
+	// M1-D9: only the author edits a comment; the author or any parent may delete it.
+	if (check.action === 'comment:edit' || check.action === 'comment:delete') {
+		if (!can(actor, { action: 'task:view', task: check.task })) return false;
+		const isAuthor = check.comment.authorId === actor.id;
+		return check.action === 'comment:edit' ? isAuthor : isAuthor || isParent(actor);
+	}
+
 	// D2: any parent can act on any task and manage the household.
 	if (isParent(actor)) {
 		// Parents edit restricted fields directly; change requests are only for children.
