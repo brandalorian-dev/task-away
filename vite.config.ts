@@ -3,6 +3,11 @@ import { playwright } from '@vitest/browser-playwright';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { INTEGRATION_DATABASE_URL as integrationDatabaseUrl } from './tests/integration/config.ts';
+
+// SvelteKit resolves `$app/env/private` once, in the main Vitest process, so the database URL must
+// be set here (a per-project `env` only reaches the workers). Only integration tests touch the DB.
+if (process.env.VITEST) process.env.DATABASE_URL = integrationDatabaseUrl;
 
 export default defineConfig({
 	plugins: [
@@ -39,7 +44,19 @@ export default defineConfig({
 					name: 'server',
 					environment: 'node',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/**/*.int.spec.ts']
+				}
+			},
+
+			{
+				extends: './vite.config.ts',
+				test: {
+					name: 'integration',
+					environment: 'node',
+					include: ['src/**/*.int.spec.ts'],
+					globalSetup: ['tests/integration/global-setup.ts'],
+					// One shared database: run files one at a time.
+					fileParallelism: false
 				}
 			}
 		]
