@@ -16,7 +16,7 @@ import {
 	type Task,
 	type TaskEventType
 } from '#lib/server/db/schema.ts';
-import { startOfLocalDay, toDue, type DueFields } from '#lib/server/due-date.ts';
+import { dueFieldsSchema, startOfLocalDay, toDue, type DueFields } from '#lib/server/due-date.ts';
 import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
 import { getHousehold } from '#lib/server/household.ts';
 import {
@@ -26,7 +26,7 @@ import {
 	type TaskAction,
 	type TaskRef
 } from '#lib/server/policy/index.ts';
-import { commentBody, parseOrThrow, taskDescription, taskName } from './validation.ts';
+import { commentBody, isUuid, parseOrThrow, taskDescription, taskName } from './validation.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -169,6 +169,7 @@ async function loadVisibleTask(
 	taskId: string,
 	options: { forUpdate?: boolean; includeDeleted?: boolean } = {}
 ): Promise<Task> {
+	if (!isUuid(taskId)) throw new NotFoundError('Task not found');
 	const where = options.includeDeleted
 		? eq(task.id, taskId)
 		: and(eq(task.id, taskId), isNull(task.deletedAt));
@@ -181,6 +182,8 @@ async function loadVisibleTask(
 }
 
 async function assertAssignable(tx: Tx, assigneeId: string): Promise<void> {
+	if (!isUuid(assigneeId))
+		throw new ValidationError({ assigneeId: 'Choose someone in the family.' });
 	const [row] = await tx
 		.select({ id: user.id })
 		.from(user)
@@ -189,6 +192,8 @@ async function assertAssignable(tx: Tx, assigneeId: string): Promise<void> {
 }
 
 async function assertActiveCategory(tx: Tx, categoryId: string): Promise<void> {
+	if (!isUuid(categoryId))
+		throw new ValidationError({ categoryId: 'Choose an existing category.' });
 	const [row] = await tx
 		.select({ id: category.id })
 		.from(category)
@@ -197,6 +202,7 @@ async function assertActiveCategory(tx: Tx, categoryId: string): Promise<void> {
 }
 
 async function loadStatus(tx: Tx, statusId: string) {
+	if (!isUuid(statusId)) throw new ValidationError({ statusId: 'Choose a valid status.' });
 	const [row] = await tx
 		.select()
 		.from(status)
@@ -225,14 +231,16 @@ async function recordEvent(
 export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 	const name = parseOrThrow(taskName, input.name);
 	const description = parseOrThrow(taskDescription, input.description ?? '');
-	const assigneeId = input.assigneeId ?? actor.id;
+	// Forms send '' for "not set": no assignee means the actor, no category means none.
+	const assigneeId = input.assigneeId || actor.id;
+	const categoryId = input.categoryId || null;
 	assertCan(actor, { action: 'task:create', assigneeId });
 	const timeZone = await householdTimeZone();
-	const due = toDue(input.due ?? { dueDate: '', dueTime: '' }, timeZone);
+	const due = toDue(parseOrThrow(dueFieldsSchema, input.due ?? {}), timeZone);
 
 	return db.transaction(async (tx) => {
 		await assertAssignable(tx, assigneeId);
-		if (input.categoryId) await assertActiveCategory(tx, input.categoryId);
+		if (categoryId) await assertActiveCategory(tx, categoryId);
 		const [defaultStatus] = await tx.select().from(status).where(eq(status.isDefault, true));
 		if (!defaultStatus) throw new Error('No default status configured');
 
@@ -242,7 +250,7 @@ export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 				name,
 				description,
 				statusId: defaultStatus.id,
-				categoryId: input.categoryId ?? null,
+				categoryId,
 				assignerId: actor.id,
 				assigneeId,
 				dueAt: due.dueAt,
@@ -298,12 +306,13 @@ export async function updateTask(
 			change('description', parseOrThrow(taskDescription, patch.description), 'description');
 		}
 		if (patch.due !== undefined) {
-			const due = toDue(patch.due, timeZone);
+			const due = toDue(parseOrThrow(dueFieldsSchema, patch.due), timeZone);
 			change('dueAt', due.dueAt, 'due');
 			change('dueHasTime', due.dueHasTime, 'due');
 		}
 		if (patch.statusId !== undefined) change('statusId', patch.statusId, 'statusId');
-		if (patch.categoryId !== undefined) change('categoryId', patch.categoryId, 'categoryId');
+		if (patch.categoryId !== undefined)
+			change('categoryId', patch.categoryId || null, 'categoryId');
 		if (patch.assigneeId !== undefined) change('assigneeId', patch.assigneeId, 'assigneeId');
 
 		// §4.2: one permission check per changed field.
@@ -313,17 +322,18 @@ export async function updateTask(
 
 		if (touched.size === 0) return current;
 
-		if (set.statusId) {
+		// `!== undefined`, not truthiness: '' must be validated (and rejected), never written.
+		if (set.statusId !== undefined) {
 			const [next, prev] = await Promise.all([
-				loadStatus(tx, set.statusId),
+				loadStatus(tx, set.statusId ?? ''),
 				tx.select({ kind: status.kind }).from(status).where(eq(status.id, current.statusId))
 			]);
 			const wasDone = prev[0]?.kind === 'done';
 			if (next.kind === 'done' && !wasDone) set.closedAt = new Date();
 			if (next.kind !== 'done') set.closedAt = null;
 		}
-		if (set.categoryId) await assertActiveCategory(tx, set.categoryId);
-		if (set.assigneeId) await assertAssignable(tx, set.assigneeId);
+		if (set.categoryId != null) await assertActiveCategory(tx, set.categoryId);
+		if (set.assigneeId !== undefined) await assertAssignable(tx, set.assigneeId);
 
 		const [updated] = await tx
 			.update(task)
@@ -404,6 +414,14 @@ function toListItem(actor: Actor, row: ListRow): TaskListItem {
 	};
 }
 
+/** Filter on a uuid column; a malformed ID (e.g. from a hand-edited URL) matches nothing. */
+function idFilter(
+	column: typeof task.assigneeId | typeof task.categoryId | typeof task.statusId,
+	id: string
+): SQL {
+	return isUuid(id) ? eq(column, id) : sql`false`;
+}
+
 export async function listTasks(
 	actor: Actor,
 	filters: TaskFilters = {},
@@ -413,9 +431,9 @@ export async function listTasks(
 	const conditions: SQL[] = [isNull(task.deletedAt)];
 	// D12: children only ever get their own tasks.
 	if (!can(actor, { action: 'task:view-all' })) conditions.push(eq(task.assigneeId, actor.id));
-	else if (filters.assigneeId) conditions.push(eq(task.assigneeId, filters.assigneeId));
-	if (filters.categoryId) conditions.push(eq(task.categoryId, filters.categoryId));
-	if (filters.statusId) conditions.push(eq(task.statusId, filters.statusId));
+	else if (filters.assigneeId) conditions.push(idFilter(task.assigneeId, filters.assigneeId));
+	if (filters.categoryId) conditions.push(idFilter(task.categoryId, filters.categoryId));
+	if (filters.statusId) conditions.push(idFilter(task.statusId, filters.statusId));
 
 	const open = await listSelect()
 		.where(and(...conditions, isNull(task.closedAt)))
@@ -428,7 +446,7 @@ export async function listTasks(
 	}
 	const completed = await listSelect()
 		.where(and(...completedConditions))
-		.orderBy(desc(task.closedAt))
+		.orderBy(desc(task.closedAt), desc(task.id)) // id breaks ties so pages never overlap
 		.limit(limit + 1)
 		.offset(filters.completedOffset ?? 0);
 
@@ -440,8 +458,13 @@ export async function listTasks(
 }
 
 export async function getTask(actor: Actor, taskId: string): Promise<TaskDetail> {
-	const current = await loadVisibleTask(db, actor, taskId);
-	const [row] = await listSelect().where(eq(task.id, taskId));
+	// One read for the task and its joins, so a concurrent delete can't leave us half a result.
+	if (!isUuid(taskId)) throw new NotFoundError('Task not found');
+	const [row] = await listSelect().where(and(eq(task.id, taskId), isNull(task.deletedAt)));
+	if (!row || !can(actor, { action: 'task:view', task: ref(row.task) })) {
+		throw new NotFoundError('Task not found');
+	}
+	const current = row.task;
 	const item = toListItem(actor, row);
 
 	const authorUser = alias(user, 'author');
@@ -539,7 +562,8 @@ export async function getTask(actor: Actor, taskId: string): Promise<TaskDetail>
 export async function addComment(actor: Actor, taskId: string, body: string): Promise<string> {
 	const text = parseOrThrow(commentBody, body);
 	return db.transaction(async (tx) => {
-		const current = await loadVisibleTask(tx, actor, taskId);
+		// Lock the task so a concurrent reassign or delete can't slip in after the checks.
+		const current = await loadVisibleTask(tx, actor, taskId, { forUpdate: true });
 		assertCan(actor, { action: 'task:comment', task: ref(current) });
 		const [created] = await tx
 			.insert(comment)
@@ -550,14 +574,24 @@ export async function addComment(actor: Actor, taskId: string, body: string): Pr
 	});
 }
 
+/**
+ * Loads a live comment for editing, locking its task first (the same lock order as every other
+ * task mutation, so no deadlocks) and then the comment itself.
+ */
 async function loadComment(tx: Tx, actor: Actor, commentId: string) {
+	if (!isUuid(commentId)) throw new NotFoundError('Comment not found');
+	const [peek] = await tx
+		.select({ taskId: comment.taskId })
+		.from(comment)
+		.where(eq(comment.id, commentId));
+	if (!peek) throw new NotFoundError('Comment not found');
+	const parent = await loadVisibleTask(tx, actor, peek.taskId, { forUpdate: true });
 	const [row] = await tx
 		.select()
 		.from(comment)
 		.where(and(eq(comment.id, commentId), isNull(comment.deletedAt)))
 		.for('update');
 	if (!row) throw new NotFoundError('Comment not found');
-	const parent = await loadVisibleTask(tx, actor, row.taskId);
 	return { row, check: { comment: { authorId: row.authorId }, task: ref(parent) } };
 }
 

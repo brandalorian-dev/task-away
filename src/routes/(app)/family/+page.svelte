@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import Field from '#lib/components/Field.svelte';
+	import { PASSWORD_MIN_LENGTH, PIN_MAX_LENGTH } from '#lib/shared/validation.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -13,7 +14,11 @@
 	let credentialKind = $state<'password' | 'pin'>('pin');
 	$effect.pre(() => {
 		if (values?.role === 'parent' || values?.role === 'child') role = values.role;
-		if (values?.credentialKind === 'password' || values?.credentialKind === 'pin') {
+		// Parents always submit 'password' (hidden input), so only a child's choice is worth restoring.
+		if (
+			values?.role === 'child' &&
+			(values.credentialKind === 'password' || values.credentialKind === 'pin')
+		) {
 			credentialKind = values.credentialKind;
 		}
 	});
@@ -133,6 +138,9 @@
 							/> Password
 						</label>
 					</div>
+					{#if errors.credentialKind}
+						<p class="text-sm text-red-700 dark:text-red-400">{errors.credentialKind}</p>
+					{/if}
 				</fieldset>
 			{:else}
 				<input type="hidden" name="credentialKind" value="password" />
@@ -145,8 +153,8 @@
 				error={errors.secret}
 				autocomplete="new-password"
 				hint={usesPin
-					? `${data.pinMinLength}–12 digits.`
-					: 'At least 8 characters. Parents always use a password.'}
+					? `${data.pinMinLength}–${PIN_MAX_LENGTH} digits.`
+					: `At least ${PASSWORD_MIN_LENGTH} characters. Parents always use a password.`}
 			/>
 			<Field
 				label="Confirm {secretLabel.toLowerCase()}"

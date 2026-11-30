@@ -31,6 +31,12 @@ export const newTaskSchema = z
 	})
 	.and(dueFieldsSchema);
 
+const uuid = z.uuid();
+/** True for a well-formed UUID; anything else must never reach a uuid column. */
+export function isUuid(value: unknown): value is string {
+	return uuid.safeParse(value).success;
+}
+
 export function parseOrThrow<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
 	const result = schema.safeParse(value);
 	if (!result.success) throw new ValidationError(fieldErrors(result.error));

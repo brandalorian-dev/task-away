@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import Field from '#lib/components/Field.svelte';
+	import { PASSWORD_MIN_LENGTH } from '#lib/shared/validation.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -45,7 +46,7 @@
 			type="password"
 			error={errors.newPassword}
 			autocomplete="new-password"
-			hint="At least 8 characters."
+			hint="At least {PASSWORD_MIN_LENGTH} characters."
 		/>
 		<Field
 			label="Confirm new password"

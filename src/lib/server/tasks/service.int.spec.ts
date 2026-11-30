@@ -391,3 +391,78 @@ describe('comments (M1-D9)', () => {
 		await expect(editComment(parent, c, 'Back again')).rejects.toThrow(NotFoundError);
 	});
 });
+
+describe('malformed input never reaches the database (review fixes)', () => {
+	const notAUuid = 'abc';
+
+	it('treats malformed task and comment IDs as not found', async () => {
+		await expect(getTask(parent, notAUuid)).rejects.toThrow(NotFoundError);
+		await expect(updateTask(parent, notAUuid, 1, { name: 'x' })).rejects.toThrow(NotFoundError);
+		await expect(deleteTask(parent, notAUuid)).rejects.toThrow(NotFoundError);
+		await expect(addComment(parent, notAUuid, 'hi')).rejects.toThrow(NotFoundError);
+		await expect(editComment(parent, notAUuid, 'hi')).rejects.toThrow(NotFoundError);
+		await expect(deleteComment(parent, '')).rejects.toThrow(NotFoundError);
+	});
+
+	it('rejects empty or malformed status and assignee IDs as field errors', async () => {
+		const t = await createTask(parent, { name: 'x' });
+		for (const patch of [
+			{ statusId: '' },
+			{ statusId: notAUuid },
+			{ assigneeId: '' },
+			{ assigneeId: notAUuid },
+			{ categoryId: notAUuid }
+		]) {
+			await expect(updateTask(parent, t.id, 1, patch)).rejects.toThrow(ValidationError);
+		}
+		const [unchanged] = await db.select().from(task).where(eq(task.id, t.id));
+		expect(unchanged.version).toBe(1);
+	});
+
+	it('treats an empty category as "no category" and an empty assignee as yourself', async () => {
+		const chores = await newCategory();
+		const t = await createTask(parent, { name: 'x', assigneeId: '', categoryId: '' });
+		expect(t).toMatchObject({ assigneeId: parent.id, categoryId: null });
+		const withCategory = await updateTask(parent, t.id, 1, { categoryId: chores.id });
+		const cleared = await updateTask(parent, t.id, withCategory.version, { categoryId: '' });
+		expect(cleared.categoryId).toBeNull();
+	});
+
+	it('reports impossible due dates as field errors', async () => {
+		const feb30 = { dueDate: '2026-02-30', dueTime: '' };
+		await expect(createTask(parent, { name: 'x', due: feb30 })).rejects.toThrow(ValidationError);
+		const t = await createTask(parent, { name: 'x' });
+		await expect(updateTask(parent, t.id, 1, { due: feb30 })).rejects.toThrow(ValidationError);
+		await expect(
+			updateTask(parent, t.id, 1, { due: { dueDate: '', dueTime: '09:00' } })
+		).rejects.toThrow(ValidationError);
+	});
+
+	it('returns nothing for a malformed list filter instead of failing or ignoring it', async () => {
+		await createTask(parent, { name: 'x' });
+		const list = await listTasks(parent, { categoryId: notAUuid, assigneeId: notAUuid });
+		expect(list.open).toHaveLength(0);
+	});
+});
+
+describe('completed-task paging', () => {
+	it('never repeats or skips tasks completed at the same instant', async () => {
+		const closedAt = new Date('2026-11-30T15:00:00Z');
+		const ids: string[] = [];
+		for (let i = 0; i < 4; i++) {
+			const t = await createTask(parent, { name: `Done ${i}` });
+			await db.update(task).set({ statusId: statuses.done.id, closedAt }).where(eq(task.id, t.id));
+			ids.push(t.id);
+		}
+		const seen: string[] = [];
+		for (let offset = 0; offset < 4; offset++) {
+			const page = await listTasks(parent, {
+				completed: 'all',
+				completedLimit: 1,
+				completedOffset: offset
+			});
+			seen.push(...page.completed.map((t) => t.id));
+		}
+		expect([...seen].sort()).toEqual([...ids].sort());
+	});
+});

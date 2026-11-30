@@ -4,7 +4,12 @@ import { getHousehold } from '#lib/server/household.ts';
 import { addMember, listMembers } from '#lib/server/members.ts';
 import { ValidationError } from '#lib/server/errors.ts';
 import { can } from '#lib/server/policy/index.ts';
-import { fieldErrors, formText, memberSchema } from '#lib/shared/validation.ts';
+import {
+	effectivePinMinLength,
+	fieldErrors,
+	formText,
+	memberSchema
+} from '#lib/shared/validation.ts';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const actor = locals.user!;
@@ -12,7 +17,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const household = await getHousehold();
 	return {
 		members: await listMembers(actor),
-		pinMinLength: household?.settings.pinMinLength ?? 6
+		pinMinLength: effectivePinMinLength(household?.settings.pinMinLength)
 	};
 };
 
@@ -28,7 +33,7 @@ export const actions: Actions = {
 			role: formText(form, 'role'),
 			credentialKind: formText(form, 'credentialKind')
 		};
-		const parsed = memberSchema(household?.settings.pinMinLength ?? 6).safeParse(
+		const parsed = memberSchema(household?.settings.pinMinLength).safeParse(
 			Object.fromEntries(form)
 		);
 		if (!parsed.success) return fail(400, { values, errors: fieldErrors(parsed.error) });

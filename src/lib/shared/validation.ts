@@ -58,18 +58,31 @@ export const changePasswordSchema = z
 	});
 
 export const PIN_MAX_LENGTH = 12;
+export const DEFAULT_PIN_MIN_LENGTH = 6;
+
+/**
+ * The household's minimum PIN length, clamped to 1–PIN_MAX_LENGTH. Settings are stored as JSON,
+ * so never trust the raw value (a minimum above the maximum would make every PIN invalid).
+ */
+export function effectivePinMinLength(value: unknown): number {
+	if (typeof value !== 'number' || !Number.isInteger(value)) return DEFAULT_PIN_MIN_LENGTH;
+	return Math.min(Math.max(value, 1), PIN_MAX_LENGTH);
+}
 
 /**
  * Adding a family member (M1-D1). Parents always use a password; children use a PIN
  * (digits only, `pinMinLength`–12) or a password.
  */
-export function memberSchema(pinMinLength: number) {
+export function memberSchema(pinMinLengthSetting: unknown) {
+	const pinMinLength = effectivePinMinLength(pinMinLengthSetting);
 	return z
 		.object({
 			displayName,
 			username,
 			role: z.enum(['parent', 'child'], { message: 'Choose parent or child.' }),
-			credentialKind: z.enum(['password', 'pin']).default('password'),
+			credentialKind: z
+				.enum(['password', 'pin'], { message: 'Choose PIN or password.' })
+				.default('password'),
 			secret: z.string().max(PASSWORD_MAX_LENGTH),
 			confirmSecret: z.string()
 		})

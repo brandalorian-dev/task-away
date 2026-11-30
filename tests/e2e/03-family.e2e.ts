@@ -47,6 +47,25 @@ test('a parent adds a child with a PIN, and the child can sign in', async ({ pag
 	await expect(page.getByRole('heading', { name: `Hi, ${child.name}` })).toBeVisible();
 });
 
+test('switching back to Child after a failed parent submit restores the PIN default', async ({
+	page
+}) => {
+	await signIn(page);
+	await page.goto('/family');
+	await page.getByText('Add a family member').click();
+	await page.getByLabel('Display name').fill('Jordan');
+	await page.getByLabel('Username').fill('jordan');
+	await page.getByRole('radio', { name: 'Parent' }).check();
+	await page.locator('input[name="secret"]').fill('short');
+	await page.getByLabel('Confirm password').fill('short');
+	await page.getByRole('button', { name: 'Add member' }).click();
+	await expect(page.getByText('At least 8 characters.', { exact: true })).toBeVisible();
+
+	await page.getByRole('radio', { name: 'Child' }).check();
+	await expect(page.getByRole('radio', { name: 'PIN' })).toBeChecked();
+	await signOut(page);
+});
+
 test('children cannot see or use the Family page', async ({ page }) => {
 	await signInAs(page, child.username, child.pin);
 	await expect(page.getByRole('link', { name: 'Family' })).toHaveCount(0);

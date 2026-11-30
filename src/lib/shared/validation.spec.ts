@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fieldErrors, isValidTimeZone, memberSchema, setupSchema } from './validation';
+import {
+	effectivePinMinLength,
+	fieldErrors,
+	isValidTimeZone,
+	memberSchema,
+	setupSchema
+} from './validation';
 
 const valid = {
 	householdName: 'The Rosses',
@@ -96,5 +102,33 @@ describe('memberSchema', () => {
 		});
 		expect(r.success).toBe(false);
 		if (!r.success) expect(fieldErrors(r.error).confirmSecret).toBe('PINs do not match.');
+	});
+});
+
+describe('effectivePinMinLength', () => {
+	it.each([
+		[6, 6],
+		[14, 12],
+		[0, 1],
+		[4.5, 6],
+		['8', 6],
+		[undefined, 6]
+	])('%j → %i', (input, expected) => {
+		expect(effectivePinMinLength(input)).toBe(expected);
+	});
+
+	it('keeps memberSchema working when the stored minimum is out of range', () => {
+		const schema = memberSchema(14);
+		const pin = '123456789012';
+		expect(() =>
+			schema.parse({
+				displayName: 'Sam',
+				username: 'sam',
+				role: 'child',
+				credentialKind: 'pin',
+				secret: pin,
+				confirmSecret: pin
+			})
+		).not.toThrow();
 	});
 });
