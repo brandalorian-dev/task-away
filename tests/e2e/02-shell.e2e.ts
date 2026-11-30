@@ -63,3 +63,23 @@ test('unknown pages show the friendly 404 page', async ({ page }) => {
 	await page.getByRole('link', { name: 'Back to tasks' }).click();
 	await expect(page).toHaveURL('/');
 });
+
+test('text typed before the page finishes loading is kept (hydration)', async ({ page }) => {
+	// Hold back the JavaScript so the user types into the server-rendered form, then let it load.
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/_app/immutable/**/*.js', async (route) => {
+		await gate;
+		await route.continue();
+	});
+	await page.goto('/login', { waitUntil: 'commit' });
+	await page.getByLabel('Username').fill(parent.username);
+	await page.getByLabel('Password or PIN').fill(parent.password);
+	release();
+	await page.waitForLoadState('networkidle');
+
+	await expect(page.getByLabel('Username')).toHaveValue(parent.username);
+	await expect(page.getByLabel('Password or PIN')).toHaveValue(parent.password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByRole('heading', { name: `Hi, ${parent.name}` })).toBeVisible();
+});

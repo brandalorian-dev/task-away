@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { category, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
+import { category, status, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
 import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
 import {
@@ -19,6 +19,7 @@ import {
 	getTask,
 	listTasks,
 	restoreTask,
+	setTaskDone,
 	updateTask,
 	type TaskPatch
 } from './service.ts';
@@ -464,5 +465,74 @@ describe('completed-task paging', () => {
 			seen.push(...page.completed.map((t) => t.id));
 		}
 		expect([...seen].sort()).toEqual([...ids].sort());
+	});
+});
+
+describe('setTaskDone (list toggle)', () => {
+	it('marks done and reopens to the default status', async () => {
+		const t = await createTask(parent, { name: 'Toggle me', assigneeId: child.id });
+		const done = await setTaskDone(child, t.id, 1, true);
+		expect(done).toMatchObject({ statusId: statuses.done.id });
+		const reopened = await setTaskDone(child, t.id, done.version, false);
+		expect(reopened).toMatchObject({ statusId: statuses.todo.id, closedAt: null });
+	});
+
+	it('reopens to the first open status if the default was archived', async () => {
+		const t = await createTask(parent, { name: 'Toggle me' });
+		const done = await setTaskDone(parent, t.id, 1, true);
+		const [backlog] = await db
+			.insert(status)
+			.values({ name: 'Backlog', kind: 'open', sortOrder: 5 })
+			.returning();
+		await db.update(status).set({ isArchived: true }).where(eq(status.id, statuses.todo.id));
+		try {
+			const reopened = await setTaskDone(parent, t.id, done.version, false);
+			expect(reopened.statusId).toBe(backlog.id);
+		} finally {
+			await db.update(status).set({ isArchived: false }).where(eq(status.id, statuses.todo.id));
+			await db.delete(task).where(eq(task.id, t.id));
+			await db.delete(status).where(eq(status.id, backlog.id));
+		}
+	});
+});
+
+describe('archived default status (review fix)', () => {
+	it('starts new tasks in the first open status when the default is archived', async () => {
+		const [backlog] = await db
+			.insert(status)
+			.values({ name: 'Backlog', kind: 'open', sortOrder: 5 })
+			.returning();
+		await db.update(status).set({ isArchived: true }).where(eq(status.id, statuses.todo.id));
+		try {
+			const t = await createTask(parent, { name: 'New' });
+			expect(t.statusId).toBe(backlog.id);
+			await db.delete(task).where(eq(task.id, t.id));
+		} finally {
+			await db.update(status).set({ isArchived: false }).where(eq(status.id, statuses.todo.id));
+			await db.delete(status).where(eq(status.id, backlog.id));
+		}
+	});
+});
+
+describe('status filter (review fix)', () => {
+	it('narrows open tasks but keeps tasks completed today visible', async () => {
+		const open = await createTask(parent, { name: 'Open' });
+		const busy = await createTask(parent, { name: 'Busy' });
+		await updateTask(parent, busy.id, 1, { statusId: statuses.inProgress.id });
+		const done = await createTask(parent, { name: 'Done' });
+		await setTaskDone(parent, done.id, 1, true);
+
+		const todo = await listTasks(parent, { statusId: statuses.todo.id });
+		expect(todo.open.map((t) => t.id)).toEqual([open.id]);
+		expect(todo.completed.map((t) => t.id)).toEqual([done.id]);
+	});
+
+	it('with a done status, shows only completed tasks in that status', async () => {
+		await createTask(parent, { name: 'Open' });
+		const done = await createTask(parent, { name: 'Done' });
+		await setTaskDone(parent, done.id, 1, true);
+		const list = await listTasks(parent, { statusId: statuses.done.id, completed: 'all' });
+		expect(list.open).toEqual([]);
+		expect(list.completed.map((t) => t.id)).toEqual([done.id]);
 	});
 });

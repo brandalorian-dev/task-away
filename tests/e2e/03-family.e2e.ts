@@ -44,7 +44,8 @@ test('a parent adds a child with a PIN, and the child can sign in', async ({ pag
 	await signOut(page);
 
 	await signInAs(page, child.username, child.pin);
-	await expect(page.getByRole('heading', { name: `Hi, ${child.name}` })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
+	await expect(page.getByText(`Hi, ${child.name}!`)).toBeVisible();
 });
 
 test('switching back to Child after a failed parent submit restores the PIN default', async ({

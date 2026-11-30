@@ -3,7 +3,19 @@
  * and render results. Every mutation runs in one transaction that locks the task, checks
  * permissions per changed field, enforces the version (M1-D3), and writes the activity history.
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, type Tx } from '#lib/server/db/index.ts';
 import {
@@ -211,6 +223,23 @@ async function loadStatus(tx: Tx, statusId: string) {
 	return row;
 }
 
+/**
+ * The usable default status. If it has been archived (status editing arrives in M4 and must
+ * prevent this), fall back to the first open status so creating and reopening never fail.
+ */
+async function resolveDefaultStatus(executor: Tx | typeof db) {
+	const [row] = await executor
+		.select()
+		.from(status)
+		.where(
+			and(eq(status.isArchived, false), or(eq(status.isDefault, true), eq(status.kind, 'open')))
+		)
+		.orderBy(desc(status.isDefault), asc(status.sortOrder), asc(status.id))
+		.limit(1);
+	if (!row) throw new Error('No usable default status configured');
+	return row;
+}
+
 /** JSON-safe value for event payloads. */
 const toJson = (v: unknown) => (v instanceof Date ? v.toISOString() : v);
 
@@ -241,8 +270,7 @@ export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 	return db.transaction(async (tx) => {
 		await assertAssignable(tx, assigneeId);
 		if (categoryId) await assertActiveCategory(tx, categoryId);
-		const [defaultStatus] = await tx.select().from(status).where(eq(status.isDefault, true));
-		if (!defaultStatus) throw new Error('No default status configured');
+		const defaultStatus = await resolveDefaultStatus(tx);
 
 		const [created] = await tx
 			.insert(task)
@@ -433,14 +461,23 @@ export async function listTasks(
 	if (!can(actor, { action: 'task:view-all' })) conditions.push(eq(task.assigneeId, actor.id));
 	else if (filters.assigneeId) conditions.push(idFilter(task.assigneeId, filters.assigneeId));
 	if (filters.categoryId) conditions.push(idFilter(task.categoryId, filters.categoryId));
-	if (filters.statusId) conditions.push(idFilter(task.statusId, filters.statusId));
+	// The status filter narrows open tasks. Completed tasks stay visible regardless (so ticking a
+	// task done in a filtered view doesn't make it vanish, M1-D12), unless the filter is itself a
+	// done status, in which case it narrows the completed list instead.
+	const statusFilter = filters.statusId ? idFilter(task.statusId, filters.statusId) : undefined;
+	const filterIsDone =
+		filters.statusId !== undefined &&
+		isUuid(filters.statusId) &&
+		(await db.select({ kind: status.kind }).from(status).where(eq(status.id, filters.statusId)))[0]
+			?.kind === 'done';
 
 	const open = await listSelect()
-		.where(and(...conditions, isNull(task.closedAt)))
+		.where(and(...conditions, isNull(task.closedAt), filterIsDone ? sql`false` : statusFilter))
 		.orderBy(sql`${task.dueAt} asc nulls last`, asc(task.createdAt));
 
 	const limit = filters.completedLimit ?? 50;
 	const completedConditions = [...conditions, isNotNull(task.closedAt)];
+	if (filterIsDone && statusFilter) completedConditions.push(statusFilter);
 	if (filters.completed !== 'all') {
 		completedConditions.push(gte(task.closedAt, startOfLocalDay(timeZone, now)));
 	}
@@ -628,4 +665,36 @@ export async function doneStatusId(): Promise<string> {
 		.limit(1);
 	if (!row) throw new Error('No done status configured');
 	return row.id;
+}
+
+/** The status new tasks start in (and that reopened tasks return to). */
+export async function defaultStatusId(): Promise<string> {
+	return (await resolveDefaultStatus(db)).id;
+}
+
+/** Quick toggle from the list: mark done, or reopen to the default status. */
+export async function setTaskDone(
+	actor: Actor,
+	taskId: string,
+	expectedVersion: number,
+	done: boolean
+): Promise<Task> {
+	const statusId = done ? await doneStatusId() : await defaultStatusId();
+	return updateTask(actor, taskId, expectedVersion, { statusId });
+}
+
+export async function listStatuses() {
+	return db
+		.select({ id: status.id, name: status.name, kind: status.kind })
+		.from(status)
+		.where(eq(status.isArchived, false))
+		.orderBy(asc(status.sortOrder), asc(status.name));
+}
+
+export async function listCategories() {
+	return db
+		.select({ id: category.id, name: category.name, color: category.color })
+		.from(category)
+		.where(eq(category.isArchived, false))
+		.orderBy(asc(category.sortOrder), asc(category.name));
 }
