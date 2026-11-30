@@ -64,7 +64,10 @@
 			<button class="text-sm text-slate-500 underline dark:text-slate-400">Sign out instead</button>
 		</form>
 	{:else}
-		<a href={resolve('/')} class="text-center text-sm text-slate-500 underline dark:text-slate-400">
+		<a
+			href={resolve('/(app)')}
+			class="text-center text-sm text-slate-500 underline dark:text-slate-400"
+		>
 			Cancel
 		</a>
 	{/if}

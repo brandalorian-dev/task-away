@@ -7,6 +7,9 @@ export const databaseUrl =
 export default defineConfig({
 	testDir: 'tests/e2e',
 	testMatch: '**/*.e2e.ts',
+	// One shared database: run files in name order (01-*, 02-*, …, 99-*) on a single worker.
+	workers: 1,
+	fullyParallel: false,
 	use: { baseURL: `http://localhost:${PORT}` },
 	webServer: {
 		command: 'node tests/e2e/reset-db.ts && pnpm build && node build',
