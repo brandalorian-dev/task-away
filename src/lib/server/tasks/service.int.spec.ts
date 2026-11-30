@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { category, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
+import { category, status, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
 import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
 import {
@@ -19,6 +19,7 @@ import {
 	getTask,
 	listTasks,
 	restoreTask,
+	setTaskDone,
 	updateTask,
 	type TaskPatch
 } from './service.ts';
@@ -464,5 +465,33 @@ describe('completed-task paging', () => {
 			seen.push(...page.completed.map((t) => t.id));
 		}
 		expect([...seen].sort()).toEqual([...ids].sort());
+	});
+});
+
+describe('setTaskDone (list toggle)', () => {
+	it('marks done and reopens to the default status', async () => {
+		const t = await createTask(parent, { name: 'Toggle me', assigneeId: child.id });
+		const done = await setTaskDone(child, t.id, 1, true);
+		expect(done).toMatchObject({ statusId: statuses.done.id });
+		const reopened = await setTaskDone(child, t.id, done.version, false);
+		expect(reopened).toMatchObject({ statusId: statuses.todo.id, closedAt: null });
+	});
+
+	it('reopens to the first open status if the default was archived', async () => {
+		const t = await createTask(parent, { name: 'Toggle me' });
+		const done = await setTaskDone(parent, t.id, 1, true);
+		const [backlog] = await db
+			.insert(status)
+			.values({ name: 'Backlog', kind: 'open', sortOrder: 5 })
+			.returning();
+		await db.update(status).set({ isArchived: true }).where(eq(status.id, statuses.todo.id));
+		try {
+			const reopened = await setTaskDone(parent, t.id, done.version, false);
+			expect(reopened.statusId).toBe(backlog.id);
+		} finally {
+			await db.update(status).set({ isArchived: false }).where(eq(status.id, statuses.todo.id));
+			await db.delete(task).where(eq(task.id, t.id));
+			await db.delete(status).where(eq(status.id, backlog.id));
+		}
 	});
 });

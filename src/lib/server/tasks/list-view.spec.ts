@@ -83,10 +83,13 @@ describe('buildListView', () => {
 describe('pickLocale', () => {
 	it.each([
 		['en-GB,en;q=0.9', 'en-GB'],
-		['fr-CA;q=0.8, de', 'fr-CA'],
+		['fr-CA;q=0.8, de', 'de'], // de has the implicit q=1
 		['*', 'en-US'],
 		[null, 'en-US'],
-		['@@invalid@@, es', 'es']
+		['@@invalid@@, es', 'es'],
+		['de;q=0.1, en-GB;q=0.9', 'en-GB'], // q-weights win over header order
+		['fr;q=0, es', 'es'], // q=0 means "not acceptable"
+		['en-US-u-ca-islamic-nu-arab', 'en-US'] // no calendar or numbering overrides
 	])('%j → %s', (header, locale) => {
 		expect(pickLocale(header)).toBe(locale);
 	});

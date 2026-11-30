@@ -35,7 +35,13 @@
 		}))
 	]);
 	const isEmpty = $derived(data.sections.length === 0 && data.completed.length === 0);
-	const moreHref = $derived(listHref(page.url.search, { page: String(data.filters.page + 1) }));
+	// Completed tasks are paged by offset; open tasks always show in full.
+	const olderHref = $derived(listHref(page.url.search, { page: String(data.filters.page + 1) }));
+	const newerHref = $derived(
+		listHref(page.url.search, {
+			page: data.filters.page > 2 ? String(data.filters.page - 1) : undefined
+		})
+	);
 </script>
 
 <svelte:head><title>{data.household.name} · Task Away</title></svelte:head>
@@ -130,17 +136,28 @@
 		</section>
 	{/if}
 
-	<p class="flex flex-wrap gap-4 text-sm">
-		{#if data.filters.showCompleted}
-			{#if data.hasMoreCompleted}
-				<a
-					href={moreHref}
-					data-sveltekit-noscroll
-					class="text-indigo-700 underline dark:text-indigo-300"
-				>
-					Show more completed tasks
-				</a>
-			{/if}
+	<nav aria-label="Completed tasks" class="flex flex-wrap gap-4 text-sm">
+		{#if data.filters.page > 1}
+			<a
+				href={newerHref}
+				data-sveltekit-noscroll
+				class="text-indigo-700 underline dark:text-indigo-300"
+			>
+				Newer completed tasks
+			</a>
+		{/if}
+		{#if data.hasMoreCompleted}
+			<a
+				href={olderHref}
+				data-sveltekit-noscroll
+				class="text-indigo-700 underline dark:text-indigo-300"
+			>
+				Older completed tasks
+			</a>
+		{/if}
+		{#if data.filters.doneStatusSelected}
+			<!-- A done status filter always shows every completed task. -->
+		{:else if data.filters.showCompleted}
 			<a
 				href={withParams({ completed: undefined })}
 				class="text-indigo-700 underline dark:text-indigo-300"
@@ -155,6 +172,6 @@
 				Show completed tasks
 			</a>
 		{/if}
-	</p>
+	</nav>
 </div>
 <!-- eslint-enable svelte/no-navigation-without-resolve -->

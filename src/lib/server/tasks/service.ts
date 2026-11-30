@@ -3,7 +3,19 @@
  * and render results. Every mutation runs in one transaction that locks the task, checks
  * permissions per changed field, enforces the version (M1-D3), and writes the activity history.
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, type Tx } from '#lib/server/db/index.ts';
 import {
@@ -632,8 +644,17 @@ export async function doneStatusId(): Promise<string> {
 
 /** The status new tasks start in (and that reopened tasks return to). */
 export async function defaultStatusId(): Promise<string> {
-	const [row] = await db.select({ id: status.id }).from(status).where(eq(status.isDefault, true));
-	if (!row) throw new Error('No default status configured');
+	// The usable default; if it has been archived (status editing arrives in M4 and must prevent
+	// this), fall back to the first open status so reopening never fails.
+	const [row] = await db
+		.select({ id: status.id })
+		.from(status)
+		.where(
+			and(eq(status.isArchived, false), or(eq(status.isDefault, true), eq(status.kind, 'open')))
+		)
+		.orderBy(desc(status.isDefault), asc(status.sortOrder), asc(status.id))
+		.limit(1);
+	if (!row) throw new Error('No usable default status configured');
 	return row.id;
 }
 

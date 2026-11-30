@@ -139,7 +139,7 @@ The task fields match the original requirements: name, description, status, due 
 - **Defaults:** `To Do` (open), `In Progress` (active), `Awaiting Verification` (active, system), `Done` (done).
 - Households can rename, reorder, add, or archive statuses. Every status has a **kind**, so the app's logic (reminders, closing, verification) works with custom statuses.
 - System statuses (`Awaiting Verification`) can be renamed but not deleted.
-- Exactly one status is the default for new tasks. The database prevents a second default; status editing must also prevent zero (change the default in one transaction).
+- Exactly one status is the default for new tasks. The database prevents a second default; status editing must also prevent zero (change the default in one transaction), and the default status can't be archived. (Until then, reopening a task falls back to the first open status.)
 - Moving a task into a `done`-kind status sets `closed_at`. Moving it out clears `closed_at`.
 
 ### 6.3 Verification flow

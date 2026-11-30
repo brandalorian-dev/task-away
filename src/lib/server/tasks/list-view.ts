@@ -79,13 +79,26 @@ export function buildListView(
 	};
 }
 
-/** First supported locale from an Accept-Language header, for date labels. */
+/**
+ * Best supported locale from an Accept-Language header, honoring q-weights. Unicode extensions
+ * (e.g. `-u-ca-islamic`) are stripped so a header can't switch the calendar or numbering system.
+ */
 export function pickLocale(acceptLanguage: string | null): string {
-	for (const part of (acceptLanguage ?? '').split(',')) {
-		const tag = part.split(';')[0].trim();
-		if (!tag || tag === '*') continue;
+	const candidates = (acceptLanguage ?? '')
+		.split(',')
+		.map((part, index) => {
+			const [tag, ...params] = part.split(';').map((p) => p.trim());
+			const q = params.find((p) => p.startsWith('q='));
+			const weight = q ? Number(q.slice(2)) : 1;
+			return { tag, weight: Number.isFinite(weight) ? weight : 0, index };
+		})
+		.filter((c) => c.tag && c.tag !== '*' && c.weight > 0)
+		.sort((a, b) => b.weight - a.weight || a.index - b.index);
+
+	for (const { tag } of candidates) {
 		try {
-			const [supported] = Intl.DateTimeFormat.supportedLocalesOf(tag);
+			const base = new Intl.Locale(tag).baseName;
+			const [supported] = Intl.DateTimeFormat.supportedLocalesOf(base);
 			if (supported) return supported;
 		} catch {
 			// Malformed tag: try the next one.

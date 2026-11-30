@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import { listActionHref } from './list-query.ts';
 	import { toast } from '#lib/components/toast.svelte.ts';
 	import { CATEGORY_DOT } from './category-colors.ts';
 	import type { TaskRow } from '#lib/server/tasks/list-view.ts';
@@ -14,13 +16,16 @@
 	{#if row.canToggle}
 		<form
 			method="POST"
-			action="?/toggle"
+			action={listActionHref(page.url.search, 'toggle')}
 			use:enhance={() => {
 				pending = true;
 				return async ({ result, update }) => {
 					if (result.type === 'failure' && result.status === 409) {
 						toast('Someone else just changed this task. Showing the latest.');
 						await invalidateAll();
+					} else if (result.type === 'failure') {
+						const message = (result.data as { message?: string } | undefined)?.message;
+						toast(message ?? 'Couldn’t update this task. Try again.');
 					} else {
 						await update({ reset: false });
 					}

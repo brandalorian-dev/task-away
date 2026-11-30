@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { child, parent, postForm, signIn, signInAs } from './helpers';
-import { ensureCategory, ensureChild, seedTask, taskByName } from './db';
+import { avoidMidnight, closeDb, ensureCategory, ensureChild, seedTask, taskByName } from './db';
 
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
+	test.setTimeout(10 * 60_000); // avoidMidnight() may wait a few minutes
+	await avoidMidnight();
 	await ensureChild('robin', 'Robin');
 	await ensureCategory('Chores', 'green');
 	await ensureCategory('School', 'blue');
@@ -32,6 +34,8 @@ test.beforeAll(async () => {
 	await seedTask({ name: 'Pay bills', assignee: parent.username, dueInDays: 0 });
 	await seedTask({ name: 'Old chore', assignee: child.username, completedDaysAgo: 5 });
 });
+
+test.afterAll(closeDb);
 
 /** Task names per section heading, in page order. */
 async function sections(page: Page) {
@@ -120,6 +124,44 @@ test('the Done toggle works without JavaScript', async ({ browser }) => {
 	await page.getByRole('button', { name: 'Done: Pack lunch' }).click();
 	await expect(page.locator('section[aria-labelledby="section-completed"]')).toHaveCount(0);
 	await context.close();
+});
+
+test('a no-JavaScript toggle keeps the current filters', async ({ browser }) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const page = await context.newPage();
+	await signInAs(page, child.username, child.pin);
+	await page
+		.getByRole('list', { name: 'Category filter' })
+		.getByRole('link', { name: 'School' })
+		.click();
+	await expect(page).toHaveURL(/\?category=/);
+	const filtered = page.url();
+
+	await page.getByRole('button', { name: 'Done: Science project' }).click();
+	await expect(page).toHaveURL(filtered);
+	expect((await sections(page)).flatMap((s) => s.tasks)).toEqual([
+		'Math homework',
+		'Science project'
+	]);
+	const hrefs = await page.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+	expect(hrefs.filter((h) => h?.includes('toggle'))).toEqual([]);
+
+	await page.getByRole('button', { name: 'Done: Science project' }).click();
+	await expect(page).toHaveURL(filtered);
+	await context.close();
+});
+
+test('the Done status filter shows every completed task, not just today’s', async ({ page }) => {
+	await signIn(page);
+	await page
+		.getByRole('list', { name: 'Status filter' })
+		.getByRole('link', { name: 'Done' })
+		.click();
+	await expect(page).toHaveURL(/status=/);
+	await expect(
+		page.locator('section[aria-labelledby="section-completed"]').getByText('Old chore')
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Hide older completed tasks' })).toHaveCount(0);
 });
 
 test('older completed tasks appear with "Show completed tasks"', async ({ page }) => {

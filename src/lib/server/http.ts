@@ -14,6 +14,11 @@ export function serviceFailure(e: unknown): ActionFailure<ServiceFailure> {
 	if (e instanceof NotFoundError) error(404, 'Not found');
 	if (e instanceof ForbiddenError) error(403, 'You can’t do that.');
 	if (e instanceof ConflictError) return fail(409, { message: e.message, conflict: true });
-	if (e instanceof ValidationError) return fail(400, { errors: e.fields });
+	if (e instanceof ValidationError) {
+		// Forms show field errors; pages without that field (e.g. the list's quick toggle) show the
+		// message, so a failure is never silent.
+		const first = Object.values(e.fields).find(Boolean);
+		return fail(400, { errors: e.fields, message: first ?? 'Please check your input.' });
+	}
 	throw e;
 }
