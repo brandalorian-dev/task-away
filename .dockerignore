@@ -1,0 +1,14 @@
+.git
+.github
+.svelte-kit
+.vscode
+build
+node_modules
+docs
+tests
+test-results
+playwright-report
+.env
+.env.*
+compose*.yaml
+Dockerfile

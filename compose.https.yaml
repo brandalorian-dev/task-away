@@ -1,0 +1,36 @@
+# Automatic HTTPS with Caddy. Use together with compose.yaml:
+#
+#   docker compose -f compose.yaml -f compose.https.yaml up -d
+#
+# Requirements: DOMAIN and TASK_AWAY_ORIGIN=https://<DOMAIN> in .env, the domain's DNS pointing at
+# this machine, and ports 80/443 reachable. Caddy obtains and renews the certificate itself.
+
+services:
+  app:
+    # Reachable only through Caddy: unpublish the app port so nobody can bypass the proxy and
+    # forge X-Forwarded-For.
+    ports: !reset []
+    environment:
+      # Caddy appends the real client address as the last X-Forwarded-For entry.
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: 1
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy-data:
+  caddy-config:

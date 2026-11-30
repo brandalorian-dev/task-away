@@ -1,0 +1,3 @@
+#!/bin/sh
+# Admin CLI wrapper: `docker compose exec app task-away <command>`
+exec node /app/cli/task-away.ts "$@"

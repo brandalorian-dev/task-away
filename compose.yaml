@@ -1,0 +1,57 @@
+# Task Away: self-hosted deployment.
+#
+#   cp .env.example .env   # then edit TASK_AWAY_ORIGIN and POSTGRES_PASSWORD
+#   docker compose up -d
+#
+# Automatic HTTPS with Caddy (set DOMAIN in .env) — see compose.https.yaml:
+#   docker compose -f compose.yaml -f compose.https.yaml up -d
+
+name: task-away
+
+services:
+  app:
+    image: ghcr.io/brandalorian-dev/task-away:${TASK_AWAY_VERSION:-latest}
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://task_away:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/task_away
+      ORIGIN: ${TASK_AWAY_ORIGIN:?set TASK_AWAY_ORIGIN in .env}
+      # Only set these when every request arrives through a reverse proxy that you control and the
+      # app port is not reachable directly; otherwise clients could forge their address.
+      # compose.https.yaml sets them for Caddy.
+      ADDRESS_HEADER: ${TASK_AWAY_ADDRESS_HEADER:-}
+      XFF_DEPTH: ${TASK_AWAY_XFF_DEPTH:-1}
+    ports:
+      - '${TASK_AWAY_PORT:-3000}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 384m
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: task_away
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: task_away
+    # Tuned for a single household on small hardware (e.g. a Raspberry Pi).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=30
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U task_away -d task_away']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 256m
+
+volumes:
+  db-data:

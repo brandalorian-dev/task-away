@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
+
+@layer base {
+	:root {
+		color-scheme: light dark;
+	}
+	body {
+		@apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+	}
+	fieldset {
+		@apply min-w-0;
+	}
+}
+
+@layer components {
+	.card {
+		@apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900;
+	}
+	.input {
+		@apply w-full rounded-md border-slate-300 bg-white text-base shadow-sm focus:border-indigo-500 focus:ring-indigo-500 aria-invalid:border-red-600 dark:border-slate-700 dark:bg-slate-950;
+	}
+	.btn-primary {
+		@apply inline-flex min-h-11 items-center justify-center rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:opacity-60;
+	}
+	.btn-secondary {
+		@apply inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:border-slate-700 dark:hover:bg-slate-800;
+	}
+}

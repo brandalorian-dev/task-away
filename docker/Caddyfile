@@ -1,0 +1,7 @@
+# Used by compose.https.yaml.
+# Caddy obtains and renews a certificate for $DOMAIN automatically
+# (the domain must point at this machine, with ports 80 and 443 reachable).
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}
