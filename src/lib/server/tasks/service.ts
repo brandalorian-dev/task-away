@@ -258,8 +258,8 @@ async function recordEvent(
 // ---------------------------------------------------------------------------------------------
 
 export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
-	const name = parseOrThrow(taskName, input.name);
-	const description = parseOrThrow(taskDescription, input.description ?? '');
+	const name = parseOrThrow(taskName, input.name, 'name');
+	const description = parseOrThrow(taskDescription, input.description ?? '', 'description');
 	// Forms send '' for "not set": no assignee means the actor, no category means none.
 	const assigneeId = input.assigneeId || actor.id;
 	const categoryId = input.categoryId || null;
@@ -329,9 +329,14 @@ export async function updateTask(
 			touched.add(via);
 		};
 
-		if (patch.name !== undefined) change('name', parseOrThrow(taskName, patch.name), 'name');
+		if (patch.name !== undefined)
+			change('name', parseOrThrow(taskName, patch.name, 'name'), 'name');
 		if (patch.description !== undefined) {
-			change('description', parseOrThrow(taskDescription, patch.description), 'description');
+			change(
+				'description',
+				parseOrThrow(taskDescription, patch.description, 'description'),
+				'description'
+			);
 		}
 		if (patch.due !== undefined) {
 			const due = toDue(parseOrThrow(dueFieldsSchema, patch.due), timeZone);
@@ -597,7 +602,7 @@ export async function getTask(actor: Actor, taskId: string): Promise<TaskDetail>
 // ---------------------------------------------------------------------------------------------
 
 export async function addComment(actor: Actor, taskId: string, body: string): Promise<string> {
-	const text = parseOrThrow(commentBody, body);
+	const text = parseOrThrow(commentBody, body, 'body');
 	return db.transaction(async (tx) => {
 		// Lock the task so a concurrent reassign or delete can't slip in after the checks.
 		const current = await loadVisibleTask(tx, actor, taskId, { forUpdate: true });
@@ -633,7 +638,7 @@ async function loadComment(tx: Tx, actor: Actor, commentId: string) {
 }
 
 export async function editComment(actor: Actor, commentId: string, body: string): Promise<void> {
-	const text = parseOrThrow(commentBody, body);
+	const text = parseOrThrow(commentBody, body, 'body');
 	await db.transaction(async (tx) => {
 		const { row, check } = await loadComment(tx, actor, commentId);
 		assertCan(actor, { action: 'comment:edit', ...check });
@@ -689,12 +694,4 @@ export async function listStatuses() {
 		.from(status)
 		.where(eq(status.isArchived, false))
 		.orderBy(asc(status.sortOrder), asc(status.name));
-}
-
-export async function listCategories() {
-	return db
-		.select({ id: category.id, name: category.name, color: category.color })
-		.from(category)
-		.where(eq(category.isArchived, false))
-		.orderBy(asc(category.sortOrder), asc(category.name));
 }

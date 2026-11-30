@@ -6,7 +6,8 @@ import { serviceFailure } from '#lib/server/http.ts';
 import { listAssignableMembers } from '#lib/server/members.ts';
 import { can } from '#lib/server/policy/index.ts';
 import { buildListView, parsePage, pickLocale } from '#lib/server/tasks/list-view.ts';
-import { listCategories, listStatuses, listTasks, setTaskDone } from '#lib/server/tasks/service.ts';
+import { listActiveCategories } from '#lib/server/categories.ts';
+import { listStatuses, listTasks, restoreTask, setTaskDone } from '#lib/server/tasks/service.ts';
 
 const COMPLETED_PAGE_SIZE = 50;
 
@@ -17,7 +18,7 @@ export const load: PageServerLoad = async ({ locals, url, request, parent }) => 
 	const param = (name: string) => url.searchParams.get(name) || undefined;
 
 	const [categories, statuses, members] = await Promise.all([
-		listCategories(),
+		listActiveCategories(),
 		listStatuses(),
 		isParent ? listAssignableMembers() : Promise.resolve([])
 	]);
@@ -58,7 +59,12 @@ export const load: PageServerLoad = async ({ locals, url, request, parent }) => 
 		isFiltered: Boolean(filters.who || filters.category || filters.status),
 		filters,
 		options: { categories, statuses, members },
-		isParent
+		isParent,
+		banner: {
+			created: url.searchParams.has('created'),
+			restored: url.searchParams.has('restored'),
+			deletedId: url.searchParams.get('deleted') ?? undefined
+		}
 	};
 };
 
@@ -68,7 +74,22 @@ const toggleSchema = z.object({
 	done: z.enum(['true', 'false'])
 });
 
+const restoreSchema = z.object({ taskId: z.string() });
+
 export const actions: Actions = {
+	/** Undo for a delete (M1-D2). */
+	restore: async ({ request, locals, url }) => {
+		const parsed = restoreSchema.safeParse(Object.fromEntries(await request.formData()));
+		if (!parsed.success) return fail(400, { message: 'Invalid request.' });
+		try {
+			await restoreTask(locals.user!, parsed.data.taskId);
+		} catch (e) {
+			return serviceFailure(e);
+		}
+		const back = listReturnHref(url.search);
+		redirect(303, `${back}${back.includes('?') ? '&' : '?'}restored=1`);
+	},
+
 	/** Quick Done toggle from the list (works without JavaScript). */
 	toggle: async ({ request, locals, url }) => {
 		const parsed = toggleSchema.safeParse(Object.fromEntries(await request.formData()));

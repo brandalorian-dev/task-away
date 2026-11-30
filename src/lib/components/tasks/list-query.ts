@@ -2,11 +2,14 @@
  * Builds list-page URLs from the current query string. Filters live in the URL so every view is
  * linkable and works without JavaScript.
  */
+/** Banner flags set by redirects; they describe one event, not the view. */
+const ONE_OFF = new Set(['passwordChanged', 'created', 'deleted', 'restored']);
+
 /** The list's own query parameters: no form-action keys ('/toggle') or one-off banners. */
 function listParams(search: string): URLSearchParams {
 	const params = new URLSearchParams(search);
 	for (const key of [...params.keys()]) {
-		if (key.startsWith('/') || key === 'passwordChanged') params.delete(key);
+		if (key.startsWith('/') || ONE_OFF.has(key)) params.delete(key);
 	}
 	return params;
 }
