@@ -1,0 +1,164 @@
+import { expect, test, type Page } from '@playwright/test';
+import { child, parent, postForm, signIn, signInAs } from './helpers';
+import { ensureCategory, ensureChild, seedTask, taskByName } from './db';
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+	await ensureChild('robin', 'Robin');
+	await ensureCategory('Chores', 'green');
+	await ensureCategory('School', 'blue');
+	await seedTask({
+		name: 'Take out trash',
+		assignee: child.username,
+		dueInDays: -1,
+		category: 'Chores'
+	});
+	await seedTask({
+		name: 'Math homework',
+		assignee: child.username,
+		dueInDays: 0,
+		category: 'School'
+	});
+	await seedTask({ name: 'Pack lunch', assignee: child.username, dueInDays: 1 });
+	await seedTask({
+		name: 'Science project',
+		assignee: child.username,
+		dueInDays: 20,
+		category: 'School'
+	});
+	await seedTask({ name: 'Read a book', assignee: child.username });
+	await seedTask({ name: 'Walk the dog', assignee: 'robin', dueInDays: 0, category: 'Chores' });
+	await seedTask({ name: 'Pay bills', assignee: parent.username, dueInDays: 0 });
+	await seedTask({ name: 'Old chore', assignee: child.username, completedDaysAgo: 5 });
+});
+
+/** Task names per section heading, in page order. */
+async function sections(page: Page) {
+	return page.locator('main section[aria-labelledby]').evaluateAll((els) =>
+		els.map((el) => ({
+			title: el.querySelector('h2')?.firstChild?.textContent?.trim(),
+			tasks: [...el.querySelectorAll('li p.font-medium')].map((p) => p.textContent?.trim())
+		}))
+	);
+}
+
+test('parents see every task grouped by when it is due', async ({ page }) => {
+	await signIn(page);
+	expect(await sections(page)).toEqual([
+		{ title: 'Overdue', tasks: ['Take out trash'] },
+		{
+			title: 'Today',
+			tasks: expect.arrayContaining(['Math homework', 'Walk the dog', 'Pay bills'])
+		},
+		{ title: 'Tomorrow', tasks: ['Pack lunch'] },
+		{ title: 'Later', tasks: ['Science project'] },
+		{ title: 'No due date', tasks: ['Read a book'] }
+	]);
+	const trash = page.getByRole('listitem').filter({ hasText: 'Take out trash' });
+	await expect(trash.getByText('Overdue', { exact: true })).toBeVisible();
+	await expect(trash.getByText('Yesterday')).toBeVisible();
+	await expect(trash.getByText('Chores')).toBeVisible();
+	await expect(trash.getByText(`Assigned to ${child.name}`)).toBeAttached();
+	await expect(page.getByText('Old chore')).toHaveCount(0);
+});
+
+test('parents filter by person and category, and filters live in the URL', async ({ page }) => {
+	await signIn(page);
+	const who = page.getByRole('list', { name: 'Who filter' });
+	await who.getByRole('link', { name: 'Robin' }).click();
+	await expect(page).toHaveURL(/\?who=/);
+	expect((await sections(page)).flatMap((s) => s.tasks)).toEqual(['Walk the dog']);
+	// One person's list doesn't repeat their avatar on every row.
+	await expect(page.getByText('Assigned to Robin')).toHaveCount(0);
+
+	await who.getByRole('link', { name: 'Everyone' }).click();
+	await page
+		.getByRole('list', { name: 'Category filter' })
+		.getByRole('link', { name: 'Chores' })
+		.click();
+	await expect(page).toHaveURL(/category=/);
+	expect((await sections(page)).flatMap((s) => s.tasks).sort()).toEqual([
+		'Take out trash',
+		'Walk the dog'
+	]);
+
+	await page.goto('/?who=00000000-0000-4000-8000-000000000000');
+	await expect(page.getByText('No tasks match these filters.')).toBeVisible();
+	await page.getByRole('link', { name: 'Clear filters' }).click();
+	await expect(page).toHaveURL('/');
+});
+
+test('children see only their own tasks and can tick them off and back', async ({ page }) => {
+	await signInAs(page, child.username, child.pin);
+	await expect(page.getByRole('list', { name: 'Who filter' })).toHaveCount(0);
+	await expect(page.getByText('Walk the dog')).toHaveCount(0);
+	await expect(page.getByText('Pay bills')).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Done: Math homework' }).click();
+	const done = page.locator('section[aria-labelledby="section-completed"]');
+	await expect(done.getByRole('heading')).toContainText('Done today');
+	await expect(done.getByText('Math homework')).toHaveClass(/line-through/);
+	await expect(page.getByRole('button', { name: 'Done: Math homework' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+
+	await page.getByRole('button', { name: 'Done: Math homework' }).click();
+	await expect(done).toHaveCount(0);
+	expect((await sections(page)).find((s) => s.title === 'Today')?.tasks).toEqual(['Math homework']);
+});
+
+test('the Done toggle works without JavaScript', async ({ browser }) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const page = await context.newPage();
+	await signInAs(page, child.username, child.pin);
+	await page.getByRole('button', { name: 'Done: Pack lunch' }).click();
+	await expect(
+		page.locator('section[aria-labelledby="section-completed"]').getByText('Pack lunch')
+	).toBeVisible();
+	await page.getByRole('button', { name: 'Done: Pack lunch' }).click();
+	await expect(page.locator('section[aria-labelledby="section-completed"]')).toHaveCount(0);
+	await context.close();
+});
+
+test('older completed tasks appear with "Show completed tasks"', async ({ page }) => {
+	await signInAs(page, child.username, child.pin);
+	await expect(page.getByText('Old chore')).toHaveCount(0);
+	await page.getByRole('link', { name: 'Show completed tasks' }).click();
+	await expect(page).toHaveURL(/completed=all/);
+	await expect(
+		page.locator('section[aria-labelledby="section-completed"]').getByText('Old chore')
+	).toBeVisible();
+	await page.getByRole('link', { name: 'Hide older completed tasks' }).click();
+	await expect(page.getByText('Old chore')).toHaveCount(0);
+});
+
+test('the server rejects toggles on hidden tasks and stale versions', async ({ page }) => {
+	await signInAs(page, child.username, child.pin);
+	const siblings = await taskByName('Walk the dog');
+	const hidden = await postForm(page.request, '/?/toggle', {
+		taskId: siblings.id,
+		version: String(siblings.version),
+		done: 'true'
+	});
+	expect(hidden.status()).toBe(404);
+
+	const mine = await taskByName('Read a book');
+	const stale = await postForm(page.request, '/?/toggle', {
+		taskId: mine.id,
+		version: String(mine.version + 5),
+		done: 'true'
+	});
+	expect(stale.status()).toBe(409);
+});
+
+test('the list fits a phone screen', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signIn(page);
+	await expect(page.getByRole('heading', { name: 'Overdue' })).toBeVisible();
+	const overflow = await page.evaluate(
+		() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+	);
+	expect(overflow).toBe(0);
+});

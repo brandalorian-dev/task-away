@@ -1,8 +1,41 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import FilterChips from '#lib/components/tasks/FilterChips.svelte';
+	import TaskRow from '#lib/components/tasks/TaskRow.svelte';
+	import { listHref } from '#lib/components/tasks/list-query.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+
+	const withParams = (changes: Record<string, string | undefined>) =>
+		listHref(page.url.search, changes);
+
+	const whoChips = $derived([
+		{ label: 'Everyone', href: withParams({ who: undefined }), current: !data.filters.who },
+		...data.options.members.map((m) => ({
+			label: m.displayName,
+			href: withParams({ who: m.id }),
+			current: data.filters.who === m.id
+		}))
+	]);
+	const categoryChips = $derived([
+		{ label: 'All', href: withParams({ category: undefined }), current: !data.filters.category },
+		...data.options.categories.map((c) => ({
+			label: c.name,
+			href: withParams({ category: c.id }),
+			current: data.filters.category === c.id
+		}))
+	]);
+	const statusChips = $derived([
+		{ label: 'All', href: withParams({ status: undefined }), current: !data.filters.status },
+		...data.options.statuses.map((s) => ({
+			label: s.name,
+			href: withParams({ status: s.id }),
+			current: data.filters.status === s.id
+		}))
+	]);
+	const isEmpty = $derived(data.sections.length === 0 && data.completed.length === 0);
+	const moreHref = $derived(listHref(page.url.search, { page: String(data.filters.page + 1) }));
 </script>
 
 <svelte:head><title>{data.household.name} · Task Away</title></svelte:head>
@@ -15,7 +48,113 @@
 		Password changed. Other devices have been signed out.
 	</p>
 {/if}
-<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
-<p class="mt-2 text-slate-600 dark:text-slate-300">
-	Signed in as a {data.user.role}. The task list arrives in M1.6.
-</p>
+
+<header class="mb-4">
+	<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
+	<p class="text-slate-600 dark:text-slate-300">
+		{data.isParent ? 'Here’s what the family has on.' : 'Here’s what’s on your list.'}
+	</p>
+</header>
+
+{#if form?.message}
+	<p
+		role="alert"
+		class="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+	>
+		{form.message}
+	</p>
+{/if}
+
+<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are built from the current page URL -->
+<section aria-label="Filters" class="mb-6 flex flex-col gap-2">
+	{#if data.isParent}
+		<FilterChips label="Who" chips={whoChips} />
+	{/if}
+	{#if data.options.categories.length > 0}
+		<FilterChips label="Category" chips={categoryChips} />
+	{/if}
+	{#if data.isParent}
+		<FilterChips label="Status" chips={statusChips} />
+	{/if}
+</section>
+
+{#if isEmpty}
+	<div class="card text-center">
+		{#if data.isFiltered}
+			<p class="font-medium">No tasks match these filters.</p>
+			<a href="/" class="mt-2 inline-block text-sm text-indigo-700 underline dark:text-indigo-300">
+				Clear filters
+			</a>
+		{:else if data.isParent}
+			<p class="font-medium">No tasks yet.</p>
+		{:else}
+			<p class="font-medium">Nothing to do. Nice!</p>
+		{/if}
+	</div>
+{/if}
+
+<div class="flex flex-col gap-6">
+	{#each data.sections as section (section.key)}
+		<section aria-labelledby="section-{section.key}">
+			<h2
+				id="section-{section.key}"
+				class="mb-2 text-sm font-semibold tracking-wide uppercase {section.key === 'overdue'
+					? 'text-red-700 dark:text-red-400'
+					: 'text-slate-500 dark:text-slate-400'}"
+			>
+				{section.title}
+				<span class="font-normal">({section.rows.length})</span>
+			</h2>
+			<ul class="card divide-y divide-slate-200 p-0 dark:divide-slate-800">
+				{#each section.rows as row (row.id)}
+					<TaskRow {row} />
+				{/each}
+			</ul>
+		</section>
+	{/each}
+
+	{#if data.completed.length > 0}
+		<section aria-labelledby="section-completed">
+			<h2
+				id="section-completed"
+				class="mb-2 text-sm font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+			>
+				{data.filters.showCompleted ? 'Completed' : 'Done today'}
+				<span class="font-normal">({data.completed.length})</span>
+			</h2>
+			<ul class="card divide-y divide-slate-200 p-0 dark:divide-slate-800">
+				{#each data.completed as row (row.id)}
+					<TaskRow {row} />
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
+	<p class="flex flex-wrap gap-4 text-sm">
+		{#if data.filters.showCompleted}
+			{#if data.hasMoreCompleted}
+				<a
+					href={moreHref}
+					data-sveltekit-noscroll
+					class="text-indigo-700 underline dark:text-indigo-300"
+				>
+					Show more completed tasks
+				</a>
+			{/if}
+			<a
+				href={withParams({ completed: undefined })}
+				class="text-indigo-700 underline dark:text-indigo-300"
+			>
+				Hide older completed tasks
+			</a>
+		{:else}
+			<a
+				href={withParams({ completed: 'all' })}
+				class="text-indigo-700 underline dark:text-indigo-300"
+			>
+				Show completed tasks
+			</a>
+		{/if}
+	</p>
+</div>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->

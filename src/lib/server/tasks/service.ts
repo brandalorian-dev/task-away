@@ -629,3 +629,37 @@ export async function doneStatusId(): Promise<string> {
 	if (!row) throw new Error('No done status configured');
 	return row.id;
 }
+
+/** The status new tasks start in (and that reopened tasks return to). */
+export async function defaultStatusId(): Promise<string> {
+	const [row] = await db.select({ id: status.id }).from(status).where(eq(status.isDefault, true));
+	if (!row) throw new Error('No default status configured');
+	return row.id;
+}
+
+/** Quick toggle from the list: mark done, or reopen to the default status. */
+export async function setTaskDone(
+	actor: Actor,
+	taskId: string,
+	expectedVersion: number,
+	done: boolean
+): Promise<Task> {
+	const statusId = done ? await doneStatusId() : await defaultStatusId();
+	return updateTask(actor, taskId, expectedVersion, { statusId });
+}
+
+export async function listStatuses() {
+	return db
+		.select({ id: status.id, name: status.name, kind: status.kind })
+		.from(status)
+		.where(eq(status.isArchived, false))
+		.orderBy(asc(status.sortOrder), asc(status.name));
+}
+
+export async function listCategories() {
+	return db
+		.select({ id: category.id, name: category.name, color: category.color })
+		.from(category)
+		.where(eq(category.isArchived, false))
+		.orderBy(asc(category.sortOrder), asc(category.name));
+}
