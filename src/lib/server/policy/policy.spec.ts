@@ -104,3 +104,42 @@ describe('assertCan', () => {
 		expect(() => assertCan(parent, { action: 'task:delete', task: selfCreated })).not.toThrow();
 	});
 });
+
+describe('comments (M1-D9)', () => {
+	const byChild = { authorId: child.id };
+	const byParent = { authorId: parent.id };
+
+	it('only the author can edit a comment, parents included', () => {
+		expect(can(child, { action: 'comment:edit', comment: byChild, task: assignedByParent })).toBe(
+			true
+		);
+		expect(can(parent, { action: 'comment:edit', comment: byChild, task: assignedByParent })).toBe(
+			false
+		);
+		expect(can(parent, { action: 'comment:edit', comment: byParent, task: assignedByParent })).toBe(
+			true
+		);
+	});
+
+	it('the author or any parent can delete a comment', () => {
+		expect(can(child, { action: 'comment:delete', comment: byChild, task: assignedByParent })).toBe(
+			true
+		);
+		expect(
+			can(otherParent, { action: 'comment:delete', comment: byChild, task: assignedByParent })
+		).toBe(true);
+		expect(
+			can(child, { action: 'comment:delete', comment: byParent, task: assignedByParent })
+		).toBe(false);
+	});
+
+	it('nobody can act on comments of a task they cannot see (D12)', () => {
+		const onSiblingsTask = { authorId: child.id };
+		expect(
+			can(child, { action: 'comment:edit', comment: onSiblingsTask, task: siblingsTask })
+		).toBe(false);
+		expect(
+			can(child, { action: 'comment:delete', comment: onSiblingsTask, task: siblingsTask })
+		).toBe(false);
+	});
+});

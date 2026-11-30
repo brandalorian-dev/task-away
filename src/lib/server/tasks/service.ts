@@ -1,0 +1,597 @@
+/**
+ * Task service (M1 plan §4.1). All task reads and writes go through here; routes only parse input
+ * and render results. Every mutation runs in one transaction that locks the task, checks
+ * permissions per changed field, enforces the version (M1-D3), and writes the activity history.
+ */
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { db, type Tx } from '#lib/server/db/index.ts';
+import {
+	category,
+	comment,
+	status,
+	task,
+	taskEvent,
+	user,
+	type Task,
+	type TaskEventType
+} from '#lib/server/db/schema.ts';
+import { startOfLocalDay, toDue, type DueFields } from '#lib/server/due-date.ts';
+import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import { getHousehold } from '#lib/server/household.ts';
+import {
+	assertCan,
+	can,
+	type Actor,
+	type TaskAction,
+	type TaskRef
+} from '#lib/server/policy/index.ts';
+import { commentBody, parseOrThrow, taskDescription, taskName } from './validation.ts';
+
+// ---------------------------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------------------------
+
+export type NewTask = {
+	name: string;
+	description?: string;
+	/** Defaults to the actor. Children may only assign themselves (D2). */
+	assigneeId?: string | null;
+	categoryId?: string | null;
+	due?: DueFields;
+};
+
+/** Only the fields present are considered; unchanged values are ignored. */
+export type TaskPatch = {
+	name?: string;
+	description?: string;
+	statusId?: string;
+	categoryId?: string | null;
+	assigneeId?: string;
+	due?: DueFields;
+};
+
+/** §4.2: which policy action each patch field needs. */
+export const PATCH_ACTIONS: Record<keyof TaskPatch, TaskAction> = {
+	name: 'task:edit-details',
+	description: 'task:edit-details',
+	due: 'task:edit-details',
+	statusId: 'task:edit-status',
+	categoryId: 'task:edit-category',
+	assigneeId: 'task:edit-assignment'
+};
+
+export type TaskPermissions = Record<
+	'editDetails' | 'editStatus' | 'editCategory' | 'editAssignment' | 'comment' | 'delete',
+	boolean
+>;
+
+export type TaskListItem = {
+	id: string;
+	name: string;
+	dueAt: Date | null;
+	dueHasTime: boolean;
+	closedAt: Date | null;
+	version: number;
+	status: { id: string; name: string; kind: 'open' | 'active' | 'done' };
+	category: { id: string; name: string; color: string } | null;
+	assignee: { id: string; displayName: string };
+	permissions: Pick<TaskPermissions, 'editStatus'>;
+};
+
+export type TaskFilters = {
+	assigneeId?: string;
+	categoryId?: string;
+	statusId?: string;
+	/** 'today' (default): open tasks plus those completed today (M1-D12). 'all': older ones too. */
+	completed?: 'today' | 'all';
+	/** Page size for completed tasks when `completed` is 'all'. */
+	completedLimit?: number;
+	completedOffset?: number;
+};
+
+export type TaskList = {
+	open: TaskListItem[];
+	completed: TaskListItem[];
+	hasMoreCompleted: boolean;
+};
+
+export type TimelineEntry = {
+	id: number;
+	type: TaskEventType;
+	actor: { id: string; displayName: string };
+	payload: Record<string, unknown>;
+	createdAt: Date;
+};
+
+export type CommentView = {
+	id: string;
+	author: { id: string; displayName: string };
+	/** Empty for deleted comments. */
+	body: string;
+	createdAt: Date;
+	editedAt: Date | null;
+	deleted: boolean;
+	canEdit: boolean;
+	canDelete: boolean;
+};
+
+export type TaskDetail = TaskListItem & {
+	description: string;
+	assigner: { id: string; displayName: string };
+	createdAt: Date;
+	updatedAt: Date;
+	permissions: TaskPermissions;
+	comments: CommentView[];
+	timeline: TimelineEntry[];
+	/** Display names for IDs referenced by timeline payloads. */
+	names: {
+		users: Record<string, string>;
+		categories: Record<string, string>;
+		statuses: Record<string, string>;
+	};
+};
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+async function householdTimeZone(): Promise<string> {
+	const household = await getHousehold();
+	if (!household) throw new Error('Household not set up');
+	return household.timeZone;
+}
+
+const ref = (t: Pick<Task, 'assignerId' | 'assigneeId'>): TaskRef => ({
+	assignerId: t.assignerId,
+	assigneeId: t.assigneeId
+});
+
+export function permissionsFor(actor: Actor, t: TaskRef): TaskPermissions {
+	return {
+		editDetails: can(actor, { action: 'task:edit-details', task: t }),
+		editStatus: can(actor, { action: 'task:edit-status', task: t }),
+		editCategory: can(actor, { action: 'task:edit-category', task: t }),
+		editAssignment: can(actor, { action: 'task:edit-assignment', task: t }),
+		comment: can(actor, { action: 'task:comment', task: t }),
+		delete: can(actor, { action: 'task:delete', task: t })
+	};
+}
+
+/**
+ * Loads a task the actor may see, optionally locking it. Missing, deleted (unless
+ * `includeDeleted`), and invisible tasks all raise NotFoundError, so children can't probe for
+ * siblings' tasks (D12).
+ */
+async function loadVisibleTask(
+	tx: Tx | typeof db,
+	actor: Actor,
+	taskId: string,
+	options: { forUpdate?: boolean; includeDeleted?: boolean } = {}
+): Promise<Task> {
+	const where = options.includeDeleted
+		? eq(task.id, taskId)
+		: and(eq(task.id, taskId), isNull(task.deletedAt));
+	const query = tx.select().from(task).where(where);
+	const [row] = options.forUpdate ? await query.for('update') : await query;
+	if (!row || !can(actor, { action: 'task:view', task: ref(row) })) {
+		throw new NotFoundError('Task not found');
+	}
+	return row;
+}
+
+async function assertAssignable(tx: Tx, assigneeId: string): Promise<void> {
+	const [row] = await tx
+		.select({ id: user.id })
+		.from(user)
+		.where(and(eq(user.id, assigneeId), eq(user.isActive, true)));
+	if (!row) throw new ValidationError({ assigneeId: 'Choose someone in the family.' });
+}
+
+async function assertActiveCategory(tx: Tx, categoryId: string): Promise<void> {
+	const [row] = await tx
+		.select({ id: category.id })
+		.from(category)
+		.where(and(eq(category.id, categoryId), eq(category.isArchived, false)));
+	if (!row) throw new ValidationError({ categoryId: 'Choose an existing category.' });
+}
+
+async function loadStatus(tx: Tx, statusId: string) {
+	const [row] = await tx
+		.select()
+		.from(status)
+		.where(and(eq(status.id, statusId), eq(status.isArchived, false)));
+	if (!row) throw new ValidationError({ statusId: 'Choose a valid status.' });
+	return row;
+}
+
+/** JSON-safe value for event payloads. */
+const toJson = (v: unknown) => (v instanceof Date ? v.toISOString() : v);
+
+async function recordEvent(
+	tx: Tx,
+	taskId: string,
+	actorId: string,
+	type: TaskEventType,
+	payload: Record<string, unknown> = {}
+): Promise<void> {
+	await tx.insert(taskEvent).values({ taskId, actorId, type, payload });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------------------------
+
+export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
+	const name = parseOrThrow(taskName, input.name);
+	const description = parseOrThrow(taskDescription, input.description ?? '');
+	const assigneeId = input.assigneeId ?? actor.id;
+	assertCan(actor, { action: 'task:create', assigneeId });
+	const timeZone = await householdTimeZone();
+	const due = toDue(input.due ?? { dueDate: '', dueTime: '' }, timeZone);
+
+	return db.transaction(async (tx) => {
+		await assertAssignable(tx, assigneeId);
+		if (input.categoryId) await assertActiveCategory(tx, input.categoryId);
+		const [defaultStatus] = await tx.select().from(status).where(eq(status.isDefault, true));
+		if (!defaultStatus) throw new Error('No default status configured');
+
+		const [created] = await tx
+			.insert(task)
+			.values({
+				name,
+				description,
+				statusId: defaultStatus.id,
+				categoryId: input.categoryId ?? null,
+				assignerId: actor.id,
+				assigneeId,
+				dueAt: due.dueAt,
+				dueHasTime: due.dueHasTime,
+				closedAt: defaultStatus.kind === 'done' ? new Date() : null
+			})
+			.returning();
+
+		await recordEvent(tx, created.id, actor.id, 'task.created', {
+			name: created.name,
+			description: created.description,
+			statusId: created.statusId,
+			categoryId: created.categoryId,
+			assigneeId: created.assigneeId,
+			dueAt: toJson(created.dueAt),
+			dueHasTime: created.dueHasTime
+		});
+		return created;
+	});
+}
+
+export async function updateTask(
+	actor: Actor,
+	taskId: string,
+	expectedVersion: number,
+	patch: TaskPatch
+): Promise<Task> {
+	const timeZone = await householdTimeZone();
+
+	return db.transaction(async (tx) => {
+		const current = await loadVisibleTask(tx, actor, taskId, { forUpdate: true });
+		if (current.version !== expectedVersion) throw new ConflictError();
+
+		// Work out what actually changes. Forms resubmit every field, so unchanged values (even for
+		// fields the actor can't edit) are ignored rather than rejected.
+		const set: Partial<typeof task.$inferInsert> = {};
+		const changes: Record<string, [unknown, unknown]> = {};
+		const touched = new Set<keyof TaskPatch>();
+		const change = <K extends keyof Task>(field: K, next: Task[K], via: keyof TaskPatch) => {
+			const prev = current[field];
+			const same =
+				prev instanceof Date || next instanceof Date
+					? (prev as Date | null)?.getTime() === (next as Date | null)?.getTime()
+					: prev === next;
+			if (same) return;
+			(set as Record<string, unknown>)[field] = next;
+			changes[field] = [toJson(prev), toJson(next)];
+			touched.add(via);
+		};
+
+		if (patch.name !== undefined) change('name', parseOrThrow(taskName, patch.name), 'name');
+		if (patch.description !== undefined) {
+			change('description', parseOrThrow(taskDescription, patch.description), 'description');
+		}
+		if (patch.due !== undefined) {
+			const due = toDue(patch.due, timeZone);
+			change('dueAt', due.dueAt, 'due');
+			change('dueHasTime', due.dueHasTime, 'due');
+		}
+		if (patch.statusId !== undefined) change('statusId', patch.statusId, 'statusId');
+		if (patch.categoryId !== undefined) change('categoryId', patch.categoryId, 'categoryId');
+		if (patch.assigneeId !== undefined) change('assigneeId', patch.assigneeId, 'assigneeId');
+
+		// §4.2: one permission check per changed field.
+		for (const field of touched) {
+			assertCan(actor, { action: PATCH_ACTIONS[field], task: ref(current) });
+		}
+
+		if (touched.size === 0) return current;
+
+		if (set.statusId) {
+			const [next, prev] = await Promise.all([
+				loadStatus(tx, set.statusId),
+				tx.select({ kind: status.kind }).from(status).where(eq(status.id, current.statusId))
+			]);
+			const wasDone = prev[0]?.kind === 'done';
+			if (next.kind === 'done' && !wasDone) set.closedAt = new Date();
+			if (next.kind !== 'done') set.closedAt = null;
+		}
+		if (set.categoryId) await assertActiveCategory(tx, set.categoryId);
+		if (set.assigneeId) await assertAssignable(tx, set.assigneeId);
+
+		const [updated] = await tx
+			.update(task)
+			.set({ ...set, version: sql`${task.version} + 1` })
+			.where(and(eq(task.id, taskId), eq(task.version, expectedVersion)))
+			.returning();
+		if (!updated) throw new ConflictError();
+
+		await recordEvent(tx, taskId, actor.id, 'task.updated', { changes });
+		return updated;
+	});
+}
+
+/** Soft delete (M1-D2). */
+export async function deleteTask(actor: Actor, taskId: string): Promise<void> {
+	await db.transaction(async (tx) => {
+		const current = await loadVisibleTask(tx, actor, taskId, { forUpdate: true });
+		assertCan(actor, { action: 'task:delete', task: ref(current) });
+		await tx
+			.update(task)
+			.set({ deletedAt: new Date(), version: sql`${task.version} + 1` })
+			.where(eq(task.id, taskId));
+		await recordEvent(tx, taskId, actor.id, 'task.deleted');
+	});
+}
+
+/** Undo for a soft delete. */
+export async function restoreTask(actor: Actor, taskId: string): Promise<void> {
+	await db.transaction(async (tx) => {
+		const current = await loadVisibleTask(tx, actor, taskId, {
+			forUpdate: true,
+			includeDeleted: true
+		});
+		assertCan(actor, { action: 'task:delete', task: ref(current) });
+		if (!current.deletedAt) return;
+		await tx
+			.update(task)
+			.set({ deletedAt: null, version: sql`${task.version} + 1` })
+			.where(eq(task.id, taskId));
+		await recordEvent(tx, taskId, actor.id, 'task.restored');
+	});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------------------------
+
+const assigneeUser = alias(user, 'assignee');
+
+function listSelect() {
+	return db
+		.select({
+			task,
+			status: { id: status.id, name: status.name, kind: status.kind },
+			category: { id: category.id, name: category.name, color: category.color },
+			assignee: { id: assigneeUser.id, displayName: assigneeUser.displayName }
+		})
+		.from(task)
+		.innerJoin(status, eq(task.statusId, status.id))
+		.leftJoin(category, eq(task.categoryId, category.id))
+		.innerJoin(assigneeUser, eq(task.assigneeId, assigneeUser.id));
+}
+
+type ListRow = Awaited<ReturnType<ReturnType<typeof listSelect>['execute']>>[number];
+
+function toListItem(actor: Actor, row: ListRow): TaskListItem {
+	return {
+		id: row.task.id,
+		name: row.task.name,
+		dueAt: row.task.dueAt,
+		dueHasTime: row.task.dueHasTime,
+		closedAt: row.task.closedAt,
+		version: row.task.version,
+		status: row.status,
+		category: row.category,
+		assignee: row.assignee,
+		permissions: { editStatus: can(actor, { action: 'task:edit-status', task: ref(row.task) }) }
+	};
+}
+
+export async function listTasks(
+	actor: Actor,
+	filters: TaskFilters = {},
+	now = new Date()
+): Promise<TaskList> {
+	const timeZone = await householdTimeZone();
+	const conditions: SQL[] = [isNull(task.deletedAt)];
+	// D12: children only ever get their own tasks.
+	if (!can(actor, { action: 'task:view-all' })) conditions.push(eq(task.assigneeId, actor.id));
+	else if (filters.assigneeId) conditions.push(eq(task.assigneeId, filters.assigneeId));
+	if (filters.categoryId) conditions.push(eq(task.categoryId, filters.categoryId));
+	if (filters.statusId) conditions.push(eq(task.statusId, filters.statusId));
+
+	const open = await listSelect()
+		.where(and(...conditions, isNull(task.closedAt)))
+		.orderBy(sql`${task.dueAt} asc nulls last`, asc(task.createdAt));
+
+	const limit = filters.completedLimit ?? 50;
+	const completedConditions = [...conditions, isNotNull(task.closedAt)];
+	if (filters.completed !== 'all') {
+		completedConditions.push(gte(task.closedAt, startOfLocalDay(timeZone, now)));
+	}
+	const completed = await listSelect()
+		.where(and(...completedConditions))
+		.orderBy(desc(task.closedAt))
+		.limit(limit + 1)
+		.offset(filters.completedOffset ?? 0);
+
+	return {
+		open: open.map((r) => toListItem(actor, r)),
+		completed: completed.slice(0, limit).map((r) => toListItem(actor, r)),
+		hasMoreCompleted: completed.length > limit
+	};
+}
+
+export async function getTask(actor: Actor, taskId: string): Promise<TaskDetail> {
+	const current = await loadVisibleTask(db, actor, taskId);
+	const [row] = await listSelect().where(eq(task.id, taskId));
+	const item = toListItem(actor, row);
+
+	const authorUser = alias(user, 'author');
+	const comments = await db
+		.select({ comment, author: { id: authorUser.id, displayName: authorUser.displayName } })
+		.from(comment)
+		.innerJoin(authorUser, eq(comment.authorId, authorUser.id))
+		.where(eq(comment.taskId, taskId))
+		.orderBy(asc(comment.createdAt));
+
+	const actorUser = alias(user, 'actor');
+	const events = await db
+		.select({ event: taskEvent, actor: { id: actorUser.id, displayName: actorUser.displayName } })
+		.from(taskEvent)
+		.innerJoin(actorUser, eq(taskEvent.actorId, actorUser.id))
+		.where(eq(taskEvent.taskId, taskId))
+		.orderBy(asc(taskEvent.id));
+
+	// Resolve names for IDs mentioned in payloads (assignees, categories, statuses).
+	const ids = {
+		users: new Set<string>([current.assignerId]),
+		categories: new Set<string>(),
+		statuses: new Set<string>()
+	};
+	for (const { event } of events) {
+		const p = event.payload;
+		const values = (key: string): unknown[] =>
+			event.type === 'task.updated'
+				? ((p.changes as Record<string, unknown[]> | undefined)?.[key] ?? [])
+				: [p[key]];
+		for (const v of values('assigneeId')) if (typeof v === 'string') ids.users.add(v);
+		for (const v of values('categoryId')) if (typeof v === 'string') ids.categories.add(v);
+		for (const v of values('statusId')) if (typeof v === 'string') ids.statuses.add(v);
+	}
+	const [users, categories, statuses] = await Promise.all([
+		ids.users.size
+			? db
+					.select({ id: user.id, name: user.displayName })
+					.from(user)
+					.where(inArray(user.id, [...ids.users]))
+			: [],
+		ids.categories.size
+			? db
+					.select({ id: category.id, name: category.name })
+					.from(category)
+					.where(inArray(category.id, [...ids.categories]))
+			: [],
+		ids.statuses.size
+			? db
+					.select({ id: status.id, name: status.name })
+					.from(status)
+					.where(inArray(status.id, [...ids.statuses]))
+			: []
+	]);
+	const toMap = (rows: { id: string; name: string }[]) =>
+		Object.fromEntries(rows.map((r) => [r.id, r.name]));
+	const userNames = toMap(users);
+
+	return {
+		...item,
+		description: current.description,
+		assigner: { id: current.assignerId, displayName: userNames[current.assignerId] ?? 'Unknown' },
+		createdAt: current.createdAt,
+		updatedAt: current.updatedAt,
+		permissions: permissionsFor(actor, ref(current)),
+		comments: comments.map(({ comment: c, author }) => {
+			const deleted = c.deletedAt !== null;
+			const check = { comment: { authorId: c.authorId }, task: ref(current) };
+			return {
+				id: c.id,
+				author,
+				body: deleted ? '' : c.body,
+				createdAt: c.createdAt,
+				editedAt: c.editedAt,
+				deleted,
+				canEdit: !deleted && can(actor, { action: 'comment:edit', ...check }),
+				canDelete: !deleted && can(actor, { action: 'comment:delete', ...check })
+			};
+		}),
+		timeline: events.map(({ event, actor: a }) => ({
+			id: event.id,
+			type: event.type,
+			actor: a,
+			payload: event.payload,
+			createdAt: event.createdAt
+		})),
+		names: { users: userNames, categories: toMap(categories), statuses: toMap(statuses) }
+	};
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comments
+// ---------------------------------------------------------------------------------------------
+
+export async function addComment(actor: Actor, taskId: string, body: string): Promise<string> {
+	const text = parseOrThrow(commentBody, body);
+	return db.transaction(async (tx) => {
+		const current = await loadVisibleTask(tx, actor, taskId);
+		assertCan(actor, { action: 'task:comment', task: ref(current) });
+		const [created] = await tx
+			.insert(comment)
+			.values({ taskId, authorId: actor.id, body: text })
+			.returning({ id: comment.id });
+		await recordEvent(tx, taskId, actor.id, 'comment.added', { commentId: created.id });
+		return created.id;
+	});
+}
+
+async function loadComment(tx: Tx, actor: Actor, commentId: string) {
+	const [row] = await tx
+		.select()
+		.from(comment)
+		.where(and(eq(comment.id, commentId), isNull(comment.deletedAt)))
+		.for('update');
+	if (!row) throw new NotFoundError('Comment not found');
+	const parent = await loadVisibleTask(tx, actor, row.taskId);
+	return { row, check: { comment: { authorId: row.authorId }, task: ref(parent) } };
+}
+
+export async function editComment(actor: Actor, commentId: string, body: string): Promise<void> {
+	const text = parseOrThrow(commentBody, body);
+	await db.transaction(async (tx) => {
+		const { row, check } = await loadComment(tx, actor, commentId);
+		assertCan(actor, { action: 'comment:edit', ...check });
+		if (row.body === text) return;
+		await tx
+			.update(comment)
+			.set({ body: text, editedAt: new Date() })
+			.where(eq(comment.id, commentId));
+		await recordEvent(tx, row.taskId, actor.id, 'comment.edited', { commentId });
+	});
+}
+
+export async function deleteComment(actor: Actor, commentId: string): Promise<void> {
+	await db.transaction(async (tx) => {
+		const { row, check } = await loadComment(tx, actor, commentId);
+		assertCan(actor, { action: 'comment:delete', ...check });
+		await tx.update(comment).set({ deletedAt: new Date() }).where(eq(comment.id, commentId));
+		await recordEvent(tx, row.taskId, actor.id, 'comment.deleted', { commentId });
+	});
+}
+
+/** Exported for the list's quick "Done" toggle (M1.6): the first `done`-kind status. */
+export async function doneStatusId(): Promise<string> {
+	const [row] = await db
+		.select({ id: status.id })
+		.from(status)
+		.where(and(eq(status.kind, 'done'), eq(status.isArchived, false)))
+		.orderBy(asc(status.sortOrder))
+		.limit(1);
+	if (!row) throw new Error('No done status configured');
+	return row.id;
+}
