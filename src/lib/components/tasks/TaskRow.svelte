@@ -86,7 +86,7 @@
 		<p
 			id="task-{row.id}-name"
 			class="truncate font-medium {row.done
-				? 'text-slate-400 line-through dark:text-slate-500'
+				? 'text-slate-500 line-through dark:text-slate-400'
 				: ''}"
 		>
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved, plus ?list= -->

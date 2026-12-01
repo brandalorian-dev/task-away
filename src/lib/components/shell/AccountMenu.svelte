@@ -32,15 +32,16 @@
 <details class="relative" bind:this={menu}>
 	<summary
 		class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 hover:bg-slate-100 dark:hover:bg-slate-800 [&::-webkit-details-marker]:hidden"
-		aria-label="Account menu for {displayName}"
 	>
+		<!-- The name comes from text, not aria-label, so it always contains what sighted users see. -->
 		<span
 			class="flex size-8 items-center justify-center rounded-full bg-indigo-100 font-semibold text-indigo-800 dark:bg-indigo-900 dark:text-indigo-100"
 			aria-hidden="true"
 		>
 			{initial}
 		</span>
-		<span class="hidden text-sm font-medium sm:inline">{displayName}</span>
+		<span class="sr-only">Account menu for</span>
+		<span class="sr-only text-sm font-medium sm:not-sr-only">{displayName}</span>
 	</summary>
 	<div
 		class="absolute right-0 z-40 mt-2 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"

@@ -31,8 +31,15 @@ export async function signInAs(page: Page, username: string, password: string) {
 	await expect(page).not.toHaveURL(/\/login(\?|$)/);
 }
 
+/** The account menu's toggle (a <summary> whose accessible name starts "Account menu for"). */
+export function accountMenu(page: Page, name?: string) {
+	return page.locator('summary', {
+		hasText: name ? `Account menu for ${name}` : 'Account menu for'
+	});
+}
+
 export async function signOut(page: Page) {
-	await page.getByLabel(/^Account menu/).click();
+	await accountMenu(page).click();
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 }

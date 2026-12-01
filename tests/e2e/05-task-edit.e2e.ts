@@ -54,6 +54,30 @@ test('children create tasks only for themselves', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'Practice piano' })).toBeVisible();
 });
 
+test('a Supervised account creates a task with a new category, then edits its details', async ({
+	page
+}) => {
+	await signInAs(page, child.username, child.pin);
+	await openNewTask(page);
+	await page.getByLabel('Name').fill('Practice drums');
+	await page.getByLabel('Or a new category').fill('Music');
+	await page.getByRole('button', { name: 'Add task' }).click();
+	await expect(page.getByRole('status')).toHaveText('Task added.');
+	const row = page.getByRole('listitem').filter({ hasText: 'Practice drums' });
+	await expect(row.getByText('Music')).toBeVisible();
+
+	// Their own task: name, details, and due date are editable (D13).
+	const task = await taskByName('Practice drums');
+	await page.goto(`/tasks/${task.id}`);
+	await page.getByLabel('Name').fill('Practice drums (20 min)');
+	await page.getByLabel('Details').fill('Scales first');
+	await page.getByLabel('Due date').fill(localDate(2));
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByRole('status')).toHaveText('Saved.');
+	await expect(page.getByRole('heading', { name: 'Practice drums (20 min)' })).toBeVisible();
+	await expect(page.getByLabel('Details')).toHaveValue('Scales first');
+});
+
 test('the list opens a task in a drawer for editing, and Escape closes it', async ({ page }) => {
 	await signIn(page);
 	await page.getByRole('link', { name: 'Water plants' }).click();

@@ -31,3 +31,4 @@ Postgres, Tailwind. Plans and decisions: `docs/proj-mgmt/project-plan.md` (D1–
 - Work in slices on a branch (`m1/<slice>`), one PR each; merge with a merge commit and delete the branch.
 - Commit, push and merge only when asked. Commits need DCO sign-off (`git commit -s`).
 - Add a regression test with each bug fix (integration for services, e2e for UI flows).
+- New pages go into `tests/e2e/08-accessibility.e2e.ts` (axe at desktop and 390 px, no sideways scrolling). New e2e files should sign in once and reuse the session (see `helpers.ts`).

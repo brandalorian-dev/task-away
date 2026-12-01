@@ -40,6 +40,8 @@ open. All were confirmed on 2026-11-29 (see §11).
 | M1-D14 | **Access levels and oversight replace parent/child** (decided 2026-11-30, slice M1.8b). Each account has an access level: **Admin** (runs the household; sees and manages everything), **Member** (an independent account: own tasks, plus the people they oversee), or **Supervised** (today's child rules, D12–D15). Explicit **oversight links** say which Admin/Member accounts oversee which others, so one install fits families, co-parents, caregivers, and shared homes. Details in §4.5. |
 | M1-D15 | **No relationship labels.** Accounts show name and access level only; labels like "Mom" or "Roommate" aren't stored (decided 2026-11-30).                                                                                                                                                                                                                                                                                                                                                          |
 | M1-D16 | **"Members", not "Family".** The people page is `/members` ("Household members"); `/family` redirects there. Wording elsewhere avoids assuming a family (decided 2026-11-30).                                                                                                                                                                                                                                                                                                                      |
+| M1-D17 | **Phone-width coverage by page, not a second suite run** (decided in M1.10). The e2e files share one database and change it in order, so running them all again at 390 px would fail on duplicates. Instead `08-accessibility` scans every page and the drawer at 390 px and desktop (axe, no serious or critical violations) and checks there is no sideways scrolling, and key flows have their own phone tests.                                                                                 |
+| M1-D18 | **Performance budget per environment** (decided in M1.10). The §7.4 check (`09-performance`) asserts 150 ms on a developer machine; shared CI runners use 600 ms (`PERF_BUDGET_MS` overrides). Measured locally: about 75 ms median for 1,000 tasks.                                                                                                                                                                                                                                               |
 
 ## 3. Data Model Changes
 
@@ -282,12 +284,12 @@ developer machine (a proxy for staying comfortably under a second on a Raspberry
 
 ## 8. Definition of Done
 
-- [ ] All slices merged; CI green (lint, type check, unit, integration, e2e, image build).
-- [ ] Every permission-matrix row has an allowed and a denied integration test.
-- [ ] Every page works without JavaScript and passes the axe scan with no serious violations.
-- [ ] The performance check passes.
+- [x] All slices merged; CI green (lint, type check, unit, integration, e2e, image build).
+- [x] Every permission-matrix row has an allowed and a denied test (policy unit tests, plus integration tests against the service).
+- [x] Every page works without JavaScript and passes the axe scan with no serious violations (M1-D17).
+- [x] The performance check passes (M1-D18).
 - [ ] Verified by hand on a phone (installed browser, 390 px) and on the arm64 image.
-- [ ] README feature list and project plan updated; any decisions made along the way added to the
+- [x] README feature list and project plan updated; any decisions made along the way added to the
       decisions log.
 - [ ] Tagged `v0.1.0` (first public preview), which also publishes the `:latest` image.
 
