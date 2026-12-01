@@ -29,9 +29,15 @@ export const password = z
 
 export const timeZone = z.string().refine(isValidTimeZone, 'Choose a valid time zone.');
 
+export const householdName = z
+	.string()
+	.trim()
+	.min(1, 'Required.')
+	.max(64, 'At most 64 characters.');
+
 export const setupSchema = z
 	.object({
-		householdName: z.string().trim().min(1, 'Required.').max(64, 'At most 64 characters.'),
+		householdName,
 		timeZone,
 		displayName,
 		username,
