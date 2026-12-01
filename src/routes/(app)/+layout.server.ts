@@ -9,7 +9,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	const household = await getHousehold();
 	if (!household) error(500, 'Household not found');
 	return {
-		user: locals.user,
+		// Only what the page shows: the oversight links stay on the server.
+		user: { displayName: locals.user.displayName, accessLevel: locals.user.accessLevel },
 		household: { name: household.name, timeZone: household.timeZone },
 		nav: navItems(locals.user)
 	};

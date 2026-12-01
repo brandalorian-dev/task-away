@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACCESS_LEVELS } from './access.ts';
 
 export const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/;
 export const PASSWORD_MIN_LENGTH = 8;
@@ -70,8 +71,8 @@ export function effectivePinMinLength(value: unknown): number {
 }
 
 /**
- * Adding a family member (M1-D1). Parents always use a password; children use a PIN
- * (digits only, `pinMinLength`–12) or a password.
+ * Adding a household member (M1-D1, M1-D14). Admin and Member accounts always use a password;
+ * Supervised accounts use a PIN (digits only, `pinMinLength`–12) or a password.
  */
 export function memberSchema(pinMinLengthSetting: unknown) {
 	const pinMinLength = effectivePinMinLength(pinMinLengthSetting);
@@ -79,14 +80,16 @@ export function memberSchema(pinMinLengthSetting: unknown) {
 		.object({
 			displayName,
 			username,
-			role: z.enum(['parent', 'child'], { message: 'Choose parent or child.' }),
+			accessLevel: z.enum(ACCESS_LEVELS, { message: 'Choose an access level.' }),
 			credentialKind: z
 				.enum(['password', 'pin'], { message: 'Choose PIN or password.' })
 				.default('password'),
 			secret: z.string().max(PASSWORD_MAX_LENGTH),
 			confirmSecret: z.string()
 		})
-		.transform((v) => (v.role === 'parent' ? { ...v, credentialKind: 'password' as const } : v))
+		.transform((v) =>
+			v.accessLevel === 'supervised' ? v : { ...v, credentialKind: 'password' as const }
+		)
 		.superRefine((v, ctx) => {
 			if (v.credentialKind === 'pin') {
 				if (!new RegExp(`^\\d{${pinMinLength},${PIN_MAX_LENGTH}}$`).test(v.secret)) {
@@ -137,3 +140,9 @@ export function fieldErrors(error: z.ZodError): FieldErrors {
 	}
 	return out;
 }
+
+/** Changing a member's access level and overseers (M1-D14). */
+export const accessSchema = z.object({
+	accessLevel: z.enum(ACCESS_LEVELS, { message: 'Choose an access level.' }),
+	overseerIds: z.array(z.string()).max(100).default([])
+});

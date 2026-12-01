@@ -100,7 +100,7 @@
 	</Field>
 {/if}
 
-{#if editable.assignment && options.members.length > 0}
+{#if editable.assignment && options.members.length > 1}
 	<Field label="Assigned to" name="assigneeId" error={errors.assigneeId}>
 		{#snippet control({ id, describedBy })}
 			<select {id} name="assigneeId" class="input" aria-describedby={describedBy}>

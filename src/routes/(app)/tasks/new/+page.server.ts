@@ -10,10 +10,10 @@ import { createTask } from '#lib/server/tasks/service.ts';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const actor = locals.user!;
-	const canAssign = can(actor, { action: 'task:view-all' });
+	const canAssign = can(actor, { action: 'task:view-others' });
 	const [categories, members] = await Promise.all([
 		listActiveCategories(),
-		canAssign ? listAssignableMembers() : Promise.resolve([])
+		canAssign ? listAssignableMembers(actor) : Promise.resolve([])
 	]);
 	// ?for=<id> preselects the assignee (e.g. from a filtered list).
 	const preselect = url.searchParams.get('for');

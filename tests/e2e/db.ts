@@ -49,8 +49,8 @@ export async function userId(username: string): Promise<string> {
 export async function ensureChild(username: string, displayName: string): Promise<string> {
 	const q = sql();
 	await q`
-		insert into "user" (username, display_name, role, credential_kind, password_hash)
-		values (${username}, ${displayName}, 'child', 'pin', 'not-a-real-hash')
+		insert into "user" (username, display_name, access_level, credential_kind, password_hash)
+		values (${username}, ${displayName}, 'supervised', 'pin', 'not-a-real-hash')
 		on conflict (username) do nothing`;
 	return userId(username);
 }

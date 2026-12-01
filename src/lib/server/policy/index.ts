@@ -1,16 +1,29 @@
 /**
- * The single source of truth for authorization (project plan §4.2 / §4.3).
+ * The single source of truth for authorization (project plan §4.2 / §4.3, M1 plan §4.5).
  *
- * Every route, action, and UI affordance must ask `can()` rather than checking roles inline,
- * so that changes to the permission model only touch this module and its tests.
+ * Every route, action, and UI affordance must ask `can()` rather than checking access levels
+ * inline, so that changes to the permission model only touch this module and its tests.
+ *
+ * M1-D14: accounts are Admin, Member, or Supervised. An account's *scope* is itself plus everyone
+ * it oversees (everyone, for an Admin). Admins act on anything; Members act on tasks assigned to
+ * someone in their scope; Supervised accounts follow the original child rules (D12–D15).
  */
-import type { UserRole } from '#lib/server/db/schema.ts';
+import type { AccessLevel } from '#lib/server/db/schema.ts';
 
-export type Actor = { id: string; role: UserRole };
+export type Actor = {
+	id: string;
+	accessLevel: AccessLevel;
+	/**
+	 * IDs of the accounts this actor oversees (stored links only; Admins oversee everyone
+	 * implicitly). Missing means nobody, the safe default: an actor built without loading its
+	 * links can never see more than its own tasks.
+	 */
+	oversees?: ReadonlySet<string>;
+};
 
 /** The parts of a task that authorization depends on. */
 export type TaskRef = {
-	/** Who created/assigned the task. A child creating a task for themselves is its assigner. */
+	/** Who created/assigned the task. Someone creating a task for themselves is its assigner. */
 	assignerId: string;
 	assigneeId: string;
 };
@@ -26,7 +39,7 @@ export type TaskAction =
 	| 'task:edit-assignment'
 	| 'task:comment'
 	| 'task:delete'
-	/** Propose changes to restricted fields for a parent to approve. */
+	/** Propose changes to restricted fields for an overseer to approve. */
 	| 'task:request-change'
 	| 'task:review-change-request'
 	/** Approve or send back a task awaiting verification. */
@@ -34,7 +47,8 @@ export type TaskAction =
 
 /** Actions not tied to a specific task. */
 export type GlobalAction =
-	| 'task:view-all'
+	/** See (and assign to) people other than yourself: lists show the Who filter and pickers. */
+	| 'task:view-others'
 	| 'category:create'
 	| 'category:manage'
 	| 'user:manage'
@@ -46,37 +60,64 @@ export type CommentAction = 'comment:edit' | 'comment:delete';
 export type CommentRef = { authorId: string };
 
 export type PolicyCheck =
-	| { action: 'task:create'; assigneeId: string }
+	/** Create a task for, or reassign a task to, `assigneeId`. */
+	| { action: 'task:create' | 'task:assign-to'; assigneeId: string }
 	| { action: TaskAction; task: TaskRef }
 	| { action: CommentAction; comment: CommentRef; task: TaskRef }
 	| { action: GlobalAction };
 
-const isParent = (actor: Actor) => actor.role === 'parent';
+const isAdmin = (actor: Actor) => actor.accessLevel === 'admin';
+
+/** Whether the actor oversees `userId` (Admins oversee everyone; nobody oversees themselves). */
+export function oversees(actor: Actor, userId: string): boolean {
+	if (userId === actor.id) return false;
+	return isAdmin(actor) || (actor.accessLevel === 'member' && !!actor.oversees?.has(userId));
+}
+
+/** Whether `userId` is in the actor's scope: themselves or someone they oversee. */
+export function inScope(actor: Actor, userId: string): boolean {
+	return userId === actor.id || oversees(actor, userId);
+}
+
+/**
+ * Whose tasks the actor may see, for filtering queries: everyone, or a list of user IDs. Kept
+ * here so list queries and `can()` can't drift apart.
+ */
+export function taskScope(actor: Actor): { all: true } | { all: false; userIds: string[] } {
+	if (isAdmin(actor)) return { all: true };
+	const others = actor.accessLevel === 'member' ? [...(actor.oversees ?? [])] : [];
+	return { all: false, userIds: [actor.id, ...others.filter((id) => id !== actor.id)] };
+}
 
 export function can(actor: Actor, check: PolicyCheck): boolean {
-	// M1-D9: only the author edits a comment; the author or any parent may delete it.
+	// M1-D9: only the author edits a comment; the author or an overseer of the task's assignee
+	// (any Admin) may delete it.
 	if (check.action === 'comment:edit' || check.action === 'comment:delete') {
 		if (!can(actor, { action: 'task:view', task: check.task })) return false;
 		const isAuthor = check.comment.authorId === actor.id;
-		return check.action === 'comment:edit' ? isAuthor : isAuthor || isParent(actor);
+		if (check.action === 'comment:edit') return isAuthor;
+		return isAuthor || oversees(actor, check.task.assigneeId);
 	}
 
-	// D2: any parent can act on any task and manage the household.
-	if (isParent(actor)) {
-		// Parents edit restricted fields directly; change requests are only for children.
+	// D2 / M1-D14: Admins act on any task and manage the household.
+	if (isAdmin(actor)) {
+		// They edit restricted fields directly; change requests are only for Supervised accounts.
 		return check.action !== 'task:request-change';
 	}
 
 	switch (check.action) {
-		// D2: children create tasks for themselves only.
+		// D2: Supervised accounts create tasks for themselves only; Members within their scope.
 		case 'task:create':
-			return check.assigneeId === actor.id;
+		case 'task:assign-to':
+			return inScope(actor, check.assigneeId);
 
-		// D14: children may create categories, but not rename/archive them.
+		// D14: everyone may create categories, but only Admins rename/archive them.
 		case 'category:create':
 			return true;
 
-		case 'task:view-all':
+		case 'task:view-others':
+			return actor.accessLevel === 'member' && (actor.oversees?.size ?? 0) > 0;
+
 		case 'category:manage':
 		case 'user:manage':
 		case 'status:manage':
@@ -85,11 +126,33 @@ export function can(actor: Actor, check: PolicyCheck): boolean {
 	}
 
 	const { task } = check;
+	if (actor.accessLevel === 'member') {
+		const assigneeInScope = inScope(actor, task.assigneeId);
+		switch (check.action) {
+			case 'task:view':
+			case 'task:comment':
+			case 'task:edit-details':
+			case 'task:edit-status':
+			case 'task:edit-category':
+			case 'task:edit-assignment': // the new assignee is checked with 'task:assign-to'
+			case 'task:delete':
+				return assigneeInScope;
+			// Members edit their own and overseen tasks directly.
+			case 'task:request-change':
+				return false;
+			// Someone else must approve a Member's own work.
+			case 'task:review-change-request':
+			case 'task:verify':
+				return oversees(actor, task.assigneeId);
+		}
+	}
+
+	// Supervised: the original child rules.
 	const isAssignee = task.assigneeId === actor.id;
 	const isSelfCreated = isAssignee && task.assignerId === actor.id;
 
 	switch (check.action) {
-		// D12: children only see their own tasks.
+		// D12: only their own tasks.
 		case 'task:view':
 		case 'task:comment':
 		case 'task:edit-category': // D14

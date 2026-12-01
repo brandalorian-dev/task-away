@@ -48,7 +48,7 @@
 		{:else}
 			<div class="flex-1"></div>
 		{/if}
-		<AccountMenu displayName={data.user.displayName} role={data.user.role} />
+		<AccountMenu displayName={data.user.displayName} accessLevel={data.user.accessLevel} />
 	</div>
 </header>
 

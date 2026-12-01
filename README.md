@@ -1,17 +1,19 @@
 # Task Away
 
-A simple, private task manager for families. You host it yourself, and parents and kids use it
-from any browser or as an app installed on their phone (PWA).
+A simple, private task manager for families and shared households. You host it yourself, and
+everyone uses it from any browser or as an app installed on their phone (PWA).
 
 > **Status: early development (milestone M0).** It isn't ready to use yet. See the
 > [project plan](docs/proj-mgmt/project-plan.md) for scope and milestones.
 
 ## Features (planned for v1.0)
 
-- Parent and child accounts. Kids sign in with a username and PIN, so no email is needed.
+- Accounts that fit your household: Admins run it, Members manage their own tasks plus anyone
+  they oversee (kids, a relative they help), and Supervised accounts see only their own tasks.
+  Supervised accounts can sign in with a username and PIN, so no email is needed.
 - Tasks with categories, due dates, comments, and a full activity history.
-- Parents can require a task to be verified before it counts as done.
-- Kids can ask for changes to their tasks, and a parent approves them.
+- Overseers can require a task to be verified before it counts as done.
+- Supervised accounts can ask for changes to their tasks, and an overseer approves them.
 - Recurring tasks for chores.
 - Live updates across every device in the household.
 - Reminders by in-app notice, Web Push, [ntfy](https://ntfy.sh), or email (optional).
@@ -35,7 +37,7 @@ Open the address you set as `TASK_AWAY_ORIGIN`, then follow the setup wizard to 
   points at the server, download [compose.https.yaml](compose.https.yaml) too and run
   `docker compose -f compose.yaml -f compose.https.yaml up -d`. Caddy gets a certificate
   automatically, and the app is then reachable only through Caddy.
-- **Forgotten parent password:** run `docker compose exec app task-away reset-password <username>`.
+- **Forgotten Admin password:** run `docker compose exec app task-away reset-password <username>`.
 - **Backups:** run `docker compose exec db pg_dump -U task_away task_away > task-away.sql`.
 
 ## Development
