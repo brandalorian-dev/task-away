@@ -68,10 +68,18 @@ export type PolicyCheck =
 
 const isAdmin = (actor: Actor) => actor.accessLevel === 'admin';
 
+/**
+ * Whether an account's stored oversight links matter: only Members oversee through links (Admins
+ * oversee everyone implicitly; Supervised accounts oversee nobody). Sessions load links only then.
+ */
+export function usesOversightLinks(accessLevel: AccessLevel): boolean {
+	return accessLevel === 'member';
+}
+
 /** Whether the actor oversees `userId` (Admins oversee everyone; nobody oversees themselves). */
 export function oversees(actor: Actor, userId: string): boolean {
 	if (userId === actor.id) return false;
-	return isAdmin(actor) || (actor.accessLevel === 'member' && !!actor.oversees?.has(userId));
+	return isAdmin(actor) || (usesOversightLinks(actor.accessLevel) && !!actor.oversees?.has(userId));
 }
 
 /** Whether `userId` is in the actor's scope: themselves or someone they oversee. */
@@ -85,7 +93,7 @@ export function inScope(actor: Actor, userId: string): boolean {
  */
 export function taskScope(actor: Actor): { all: true } | { all: false; userIds: string[] } {
 	if (isAdmin(actor)) return { all: true };
-	const others = actor.accessLevel === 'member' ? [...(actor.oversees ?? [])] : [];
+	const others = usesOversightLinks(actor.accessLevel) ? [...(actor.oversees ?? [])] : [];
 	return { all: false, userIds: [actor.id, ...others.filter((id) => id !== actor.id)] };
 }
 
@@ -96,7 +104,7 @@ export function can(actor: Actor, check: PolicyCheck): boolean {
 		if (!can(actor, { action: 'task:view', task: check.task })) return false;
 		const isAuthor = check.comment.authorId === actor.id;
 		if (check.action === 'comment:edit') return isAuthor;
-		return isAuthor || oversees(actor, check.task.assigneeId);
+		return isAuthor || isAdmin(actor) || oversees(actor, check.task.assigneeId);
 	}
 
 	// D2 / M1-D14: Admins act on any task and manage the household.

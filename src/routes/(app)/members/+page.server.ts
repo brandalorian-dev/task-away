@@ -25,7 +25,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		members,
 		overseers,
 		pinMinLength: effectivePinMinLength(household?.settings.pinMinLength),
-		saved: url.searchParams.get('saved')
+		// The banner names a real member looked up by ID, never text from the URL.
+		saved: members.find((m) => m.id === url.searchParams.get('saved'))?.displayName
 	};
 };
 

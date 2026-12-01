@@ -142,6 +142,11 @@ describe('comments (M1-D9)', () => {
 		).toBe(false);
 	});
 
+	it('an Admin can delete others’ comments on their own task too (review fix)', () => {
+		const ownTask: TaskRef = { assignerId: parent.id, assigneeId: parent.id };
+		expect(can(parent, { action: 'comment:delete', comment: byChild, task: ownTask })).toBe(true);
+	});
+
 	it('nobody can act on comments of a task they cannot see (D12)', () => {
 		const onSiblingsTask = { authorId: child.id };
 		expect(

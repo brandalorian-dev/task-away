@@ -15,8 +15,10 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			getMember(actor, params.id),
 			listPossibleOverseers()
 		]);
-		// Nobody oversees themselves.
-		return { member, overseers: overseers.filter((o) => o.id !== member.id) };
+		// Nobody oversees themselves. Links to inactive overseers can't be edited here; say they stay.
+		const editable = overseers.filter((o) => o.id !== member.id);
+		const keptOverseers = member.overseenBy.filter((o) => !editable.some((e) => e.id === o.id));
+		return { member, overseers: editable, keptOverseers };
 	} catch (e) {
 		if (e instanceof NotFoundError) error(404, 'Member not found');
 		throw e;
@@ -45,8 +47,10 @@ export const actions: Actions = {
 			if (e instanceof ValidationError) return fail(400, { values, errors: e.fields });
 			throw e;
 		}
-		// Someone who just gave up Admin can't see the Members page any more.
-		if (member.id === actor.id && parsed.data.accessLevel !== 'admin') redirect(303, '/');
-		redirect(303, `/members?saved=${encodeURIComponent(member.displayName)}`);
+		// Someone who just changed their own level may no longer be allowed on the Members page.
+		const after =
+			member.id === actor.id ? { ...actor, accessLevel: parsed.data.accessLevel } : actor;
+		if (!can(after, { action: 'user:manage' })) redirect(303, '/');
+		redirect(303, `/members?saved=${member.id}`);
 	}
 };

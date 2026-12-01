@@ -129,6 +129,24 @@ describe('oversight (M1-D14)', () => {
 		expect(links).toEqual([]);
 	});
 
+	it('keeps links to inactive overseers, which the form cannot show (review fix)', async () => {
+		const admin = await createUser('admin');
+		const jo = await createUser('member', 'Jo');
+		const kim = await createUser('member', 'Kim');
+		const sam = await createUser('supervised', 'Sam');
+		await oversee(jo, sam);
+		await oversee(kim, sam);
+		await db.update(user).set({ isActive: false }).where(eq(user.id, kim.id));
+
+		// The form only offers Jo; saving without Kim must not drop Kim's link.
+		await updateMemberAccess(admin, sam.id, { accessLevel: 'member', overseerIds: [] });
+		expect((await getMember(admin, sam.id)).overseenBy.map((o) => o.displayName)).toEqual(['Kim']);
+
+		// Becoming an Admin removes every link: nobody needs to oversee an Admin.
+		await updateMemberAccess(admin, sam.id, { accessLevel: 'admin', overseerIds: [] });
+		expect((await getMember(admin, sam.id)).overseenBy).toEqual([]);
+	});
+
 	it('always keeps at least one active Admin', async () => {
 		const admin = await createUser('admin');
 		await expect(

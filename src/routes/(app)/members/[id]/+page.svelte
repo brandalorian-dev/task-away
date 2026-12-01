@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import AccessBadge from '#lib/components/members/AccessBadge.svelte';
 	import AccessFields from '#lib/components/members/AccessFields.svelte';
-	import type { AccessLevelName } from '#lib/shared/access.ts';
+	import { asAccessLevel } from '#lib/shared/access.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -11,14 +11,11 @@
 	const errors = $derived<Record<string, string | undefined>>(form?.errors ?? {});
 	const selected = $derived(form?.values?.overseerIds ?? m.overseenBy.map((o) => o.id));
 
-	let level = $state<AccessLevelName>('supervised');
-	$effect.pre(() => {
-		const submitted = form?.values?.accessLevel;
-		level =
-			submitted === 'admin' || submitted === 'member' || submitted === 'supervised'
-				? submitted
-				: m.accessLevel;
-	});
+	// The submitted level after a failed save, otherwise the member's current one. A writable
+	// derived: the radios can change it, and new data resets it. Unlike an effect it is computed on
+	// the server too, so without JavaScript the right radio is checked (a wrong default would be
+	// saved as a change).
+	let level = $derived(asAccessLevel(form?.values?.accessLevel) ?? data.member.accessLevel);
 	let submitting = $state(false);
 </script>
 
@@ -55,7 +52,13 @@
 		};
 	}}
 >
-	<AccessFields bind:level overseers={data.overseers} selectedOverseers={selected} {errors} />
+	<AccessFields
+		bind:level
+		overseers={data.overseers}
+		selectedOverseers={selected}
+		keptOverseers={data.keptOverseers}
+		{errors}
+	/>
 	{#if level !== 'supervised' && m.credentialKind === 'pin'}
 		<p class="text-sm text-amber-800 dark:text-amber-200">
 			{m.displayName} signs in with a PIN. That keeps working; a password can be set when credential resets

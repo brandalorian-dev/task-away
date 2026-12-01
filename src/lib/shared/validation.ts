@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCESS_LEVELS } from './access.ts';
+import { ACCESS_LEVELS } from '#lib/shared/access.ts';
 
 export const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/;
 export const PASSWORD_MIN_LENGTH = 8;

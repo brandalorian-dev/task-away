@@ -4,7 +4,7 @@
 	import Field from '#lib/components/Field.svelte';
 	import AccessBadge from '#lib/components/members/AccessBadge.svelte';
 	import AccessFields from '#lib/components/members/AccessFields.svelte';
-	import type { AccessLevelName } from '#lib/shared/access.ts';
+	import { asAccessLevel } from '#lib/shared/access.ts';
 	import { initialOf } from '#lib/shared/text.ts';
 	import { PASSWORD_MIN_LENGTH, PIN_MAX_LENGTH } from '#lib/shared/validation.ts';
 	import type { PageProps } from './$types';
@@ -14,20 +14,20 @@
 	let submitting = $state(false);
 	const errors = $derived(form?.errors ?? {});
 	const values = $derived(form?.values);
-	// Interactive defaults; without JavaScript every option is shown and the server decides.
-	let level = $state<AccessLevelName>('supervised');
-	let credentialKind = $state<'password' | 'pin'>('pin');
+	// Defaults (Supervised, PIN), or what was submitted after a failed post. Set from the data up
+	// front as well as in the effect, because effects don't run on the server (no JavaScript).
+	const submittedLevel = () => asAccessLevel(form?.values?.accessLevel) ?? 'supervised';
+	// Others always submit 'password' (hidden input), so only a Supervised choice is worth restoring.
+	const submittedKind = () =>
+		form?.values?.accessLevel === 'supervised' && form.values.credentialKind === 'password'
+			? 'password'
+			: 'pin';
+	let level = $state(submittedLevel());
+	let credentialKind = $state<'password' | 'pin'>(submittedKind());
 	$effect.pre(() => {
-		const submitted = values?.accessLevel;
-		if (submitted === 'admin' || submitted === 'member' || submitted === 'supervised') {
-			level = submitted;
-		}
-		// Others always submit 'password' (hidden input), so only a Supervised choice is worth restoring.
-		if (
-			values?.accessLevel === 'supervised' &&
-			(values.credentialKind === 'password' || values.credentialKind === 'pin')
-		) {
-			credentialKind = values.credentialKind;
+		if (form?.values) {
+			level = submittedLevel();
+			credentialKind = submittedKind();
 		}
 	});
 	const usesPin = $derived(level === 'supervised' && credentialKind === 'pin');

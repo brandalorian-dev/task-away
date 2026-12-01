@@ -91,22 +91,38 @@ export type AccessInput = { accessLevel: AccessLevel; overseerIds: string[] };
 /**
  * Checks and stores who oversees `memberId`. Only Member and Supervised accounts are overseen
  * through links, and only by other active Members (Admins oversee everyone implicitly).
+ *
+ * The form lists active Members only, so links to inactive overseers can't be edited there; they
+ * are kept rather than silently dropped (unless the person becomes an Admin and needs none).
  */
 async function setOverseers(tx: Tx, memberId: string, input: AccessInput): Promise<void> {
-	await tx.delete(oversight).where(eq(oversight.memberId, memberId));
-	if (input.accessLevel === 'admin') return;
+	if (input.accessLevel === 'admin') {
+		await tx.delete(oversight).where(eq(oversight.memberId, memberId));
+		return;
+	}
+	const activeUsers = tx.select({ id: user.id }).from(user).where(eq(user.isActive, true));
+	await tx
+		.delete(oversight)
+		.where(and(eq(oversight.memberId, memberId), inArray(oversight.overseerId, activeUsers)));
+
 	const ids = [...new Set(input.overseerIds)].filter((id) => id !== memberId);
 	if (ids.length === 0) return;
+	// Lock the overseers (shared) so a concurrent change to their level waits for this insert,
+	// instead of removing their links just before we add one.
 	const valid = ids.every(isUuid)
 		? await tx
 				.select({ id: user.id })
 				.from(user)
 				.where(and(inArray(user.id, ids), eq(user.isActive, true), eq(user.accessLevel, 'member')))
+				.for('share')
 		: [];
 	if (valid.length !== ids.length) {
 		throw new ValidationError({ overseerIds: 'Choose Member accounts only.' });
 	}
-	await tx.insert(oversight).values(ids.map((overseerId) => ({ overseerId, memberId })));
+	await tx
+		.insert(oversight)
+		.values(ids.map((overseerId) => ({ overseerId, memberId })))
+		.onConflictDoNothing();
 }
 
 export async function addMember(

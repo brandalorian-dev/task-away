@@ -136,6 +136,33 @@ test('the household always keeps an Admin', async ({ page }) => {
 	await signOut(page);
 });
 
+test('without JavaScript, the edit page shows each member’s real level (review fix)', async ({
+	browser
+}) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const page = await context.newPage();
+	await signIn(page);
+	await page.goto('/members');
+	await page.getByRole('link', { name: `Edit ${member.name}` }).click();
+	await expect(page.getByRole('radio', { name: /^Member/ })).toBeChecked();
+	// Saving unchanged keeps the level instead of demoting to a default.
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByRole('status')).toHaveText(`Saved changes for ${member.name}.`);
+	await expect(page.getByRole('listitem').filter({ hasText: `@${member.username}` })).toContainText(
+		'Member'
+	);
+
+	// An Admin's page still offers overseers, so a demotion and overseers fit in one save.
+	await page.getByRole('link', { name: `Edit ${parent.name}` }).click();
+	await expect(page.getByRole('radio', { name: /^Admin/ })).toBeChecked();
+	await expect(page.getByRole('group', { name: 'Overseen by' })).toBeVisible();
+
+	// The saved banner names real members only, never text from the URL.
+	await page.goto('/members?saved=Everyone%20(now%20Admins)');
+	await expect(page.getByText('Saved changes for')).toHaveCount(0);
+	await context.close();
+});
+
 test('Supervised accounts cannot see or use the Members page', async ({ page }) => {
 	await signInAs(page, child.username, child.pin);
 	await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0);

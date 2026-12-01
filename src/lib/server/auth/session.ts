@@ -4,6 +4,7 @@ import { SESSION_DAYS } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { session, user, type Session, type User } from '#lib/server/db/schema.ts';
 import { loadOversees } from '#lib/server/members.ts';
+import { usesOversightLinks } from '#lib/server/policy/index.ts';
 import { DAY_MS, generateSessionToken, sessionIdFromToken, shouldRenew } from './token';
 
 export const SESSION_COOKIE = 'ta_session';
@@ -63,8 +64,7 @@ export async function validateSessionToken(
 	}
 
 	const { id: userId, username, displayName, accessLevel, mustChangePassword } = row.user;
-	// Only Members use stored links: Admins oversee everyone, Supervised accounts nobody.
-	const oversees = accessLevel === 'member' ? await loadOversees(userId) : new Set<string>();
+	const oversees = usesOversightLinks(accessLevel) ? await loadOversees(userId) : new Set<string>();
 	return {
 		session: row.session,
 		user: { id: userId, username, displayName, accessLevel, mustChangePassword, oversees }

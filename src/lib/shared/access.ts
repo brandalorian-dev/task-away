@@ -13,3 +13,8 @@ export const ACCESS_LEVEL_DESCRIPTIONS: Record<AccessLevelName, string> = {
 	member: 'Manages their own tasks, plus the tasks of anyone they oversee.',
 	supervised: 'Sees only their own tasks; can create tasks for themselves.'
 };
+
+/** A submitted or stored value as an access level, if it is one. */
+export function asAccessLevel(value: unknown): AccessLevelName | undefined {
+	return ACCESS_LEVELS.find((level) => level === value);
+}
