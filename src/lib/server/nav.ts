@@ -1,6 +1,6 @@
 import { can, type Actor } from '#lib/server/policy/index.ts';
 
-export type NavIcon = 'tasks' | 'family' | 'categories' | 'settings';
+export type NavIcon = 'tasks' | 'members' | 'categories' | 'settings';
 export type NavItem = { href: string; label: string; icon: NavIcon };
 
 /**
@@ -10,7 +10,7 @@ export type NavItem = { href: string; label: string; icon: NavIcon };
 export function navItems(actor: Actor): NavItem[] {
 	const items: NavItem[] = [{ href: '/', label: 'Tasks', icon: 'tasks' }];
 	if (can(actor, { action: 'user:manage' })) {
-		items.push({ href: '/family', label: 'Family', icon: 'family' });
+		items.push({ href: '/members', label: 'Members', icon: 'members' });
 	}
 	return items;
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-	type Props = { name: 'tasks' | 'family' | 'categories' | 'settings'; class?: string };
+	type Props = { name: 'tasks' | 'members' | 'categories' | 'settings'; class?: string };
 	let { name, class: className = 'size-5' }: Props = $props();
 </script>
 
@@ -15,7 +15,7 @@
 >
 	{#if name === 'tasks'}
 		<path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" />
-	{:else if name === 'family'}
+	{:else if name === 'members'}
 		<circle cx="9" cy="8" r="3" /><path d="M3 20a6 6 0 0 1 12 0" /><circle cx="17" cy="9" r="2.5" />
 		<path d="M15.5 14.5A5 5 0 0 1 21 19" />
 	{:else if name === 'categories'}

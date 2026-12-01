@@ -10,8 +10,8 @@ beforeEach(resetData);
 
 describe('categories', () => {
 	it('lets parents and children create categories (D14), cycling colors', async () => {
-		const parent = await createUser('parent');
-		const child = await createUser('child');
+		const parent = await createUser('admin');
+		const child = await createUser('supervised');
 		const a = await createCategory(parent, { name: '  Chores ' });
 		const b = await createCategory(child, { name: 'School' });
 		expect(a.name).toBe('Chores');
@@ -20,7 +20,7 @@ describe('categories', () => {
 	});
 
 	it('starts at the first automatic color (not slate) and reuses colors freed by archiving (review fix)', async () => {
-		const parent = await createUser('parent');
+		const parent = await createUser('admin');
 		const first = await createCategory(parent, { name: 'A' });
 		expect(first.color).toBe(AUTO_COLORS[0]);
 		const second = await createCategory(parent, { name: 'B' });
@@ -32,7 +32,7 @@ describe('categories', () => {
 	});
 
 	it('rejects blank and duplicate names (ignoring case) as field errors', async () => {
-		const parent = await createUser('parent');
+		const parent = await createUser('admin');
 		await createCategory(parent, { name: 'Chores' });
 		await expect(createCategory(parent, { name: 'chores' })).rejects.toThrow(ValidationError);
 		await expect(createCategory(parent, { name: '   ' })).rejects.toThrow(ValidationError);

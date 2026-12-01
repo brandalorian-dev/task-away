@@ -37,7 +37,7 @@ export const load: PageServerLoad = async ({ params, locals, parent, request, ur
 	const [categories, statuses, members] = await Promise.all([
 		listActiveCategories(),
 		listStatuses(),
-		detail.permissions.editAssignment ? listAssignableMembers() : Promise.resolve([])
+		detail.permissions.editAssignment ? listAssignableMembers(actor) : Promise.resolve([])
 	]);
 	const task = buildDetailView(detail, {
 		timeZone: household.timeZone,

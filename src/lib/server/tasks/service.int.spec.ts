@@ -10,11 +10,14 @@ import {
 } from '#lib/server/errors.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
 import {
+	actorFor,
 	createHousehold,
 	createUser,
 	getStatuses,
+	oversee,
 	resetData
 } from '#lib/server/testing/fixtures.ts';
+import { oversight } from '#lib/server/db/schema.ts';
 import {
 	addComment,
 	createTask,
@@ -38,15 +41,20 @@ let statuses: Awaited<ReturnType<typeof getStatuses>>;
 beforeEach(async () => {
 	await resetData();
 	await createHousehold('America/Chicago');
-	parent = await createUser('parent', 'Pat');
-	otherParent = await createUser('parent', 'Quinn');
-	child = await createUser('child', 'Sam');
-	sibling = await createUser('child', 'Robin');
+	parent = await createUser('admin', 'Pat');
+	otherParent = await createUser('admin', 'Quinn');
+	child = await createUser('supervised', 'Sam');
+	sibling = await createUser('supervised', 'Robin');
 	statuses = await getStatuses();
 });
 
 async function newCategory(name = 'Chores', isArchived = false) {
 	const [row] = await db.insert(category).values({ name, isArchived }).returning();
+	return row;
+}
+
+async function taskByName(name: string) {
+	const [row] = await db.select().from(task).where(eq(task.name, name));
 	return row;
 }
 
@@ -321,8 +329,9 @@ describe('listTasks', () => {
 	it('gives children only their own tasks, whatever filters they send (D12)', async () => {
 		await createTask(parent, { name: 'Sam’s', assigneeId: child.id });
 		await createTask(parent, { name: 'Robin’s', assigneeId: sibling.id });
-		const list = await listTasks(child, { assigneeId: sibling.id }, now);
-		expect(list.open.map((t) => t.name)).toEqual(['Sam’s']);
+		expect((await listTasks(child, {}, now)).open.map((t) => t.name)).toEqual(['Sam’s']);
+		// Filtering by someone outside their scope finds nothing rather than widening it.
+		expect((await listTasks(child, { assigneeId: sibling.id }, now)).open).toEqual([]);
 	});
 
 	it('filters by assignee and category for parents, ordering by due date with no-date last', async () => {
@@ -509,6 +518,72 @@ describe('malformed input never reaches the database (review fixes)', () => {
 		await createTask(parent, { name: 'x' });
 		const list = await listTasks(parent, { categoryId: notAUuid, assigneeId: notAUuid });
 		expect(list.open).toHaveLength(0);
+	});
+});
+
+describe('Members and oversight (M1-D14)', () => {
+	const now = new Date('2026-11-30T18:00:00Z');
+
+	it('see and manage tasks of people they oversee, and only those', async () => {
+		const jo = await createUser('member', 'Jo');
+		await oversee(jo, child);
+		const actor = await actorFor(jo);
+		await createTask(parent, { name: 'Sam’s', assigneeId: child.id });
+		await createTask(parent, { name: 'Robin’s', assigneeId: sibling.id });
+		await createTask(parent, { name: 'Pat’s', assigneeId: parent.id });
+		const mine = await createTask(actor, { name: 'Jo’s' });
+		const forSam = await createTask(actor, { name: 'From Jo', assigneeId: child.id });
+
+		const names = (await listTasks(actor, {}, now)).open.map((t) => t.name).sort();
+		expect(names).toEqual(['From Jo', 'Jo’s', 'Sam’s']);
+		const robins = await taskByName('Robin’s');
+		await expect(getTask(actor, robins.id)).rejects.toThrow(NotFoundError);
+		await expect(createTask(actor, { name: 'x', assigneeId: sibling.id })).rejects.toThrow(
+			ForbiddenError
+		);
+
+		// Full control within scope: edit, reassign between Jo and Sam, delete.
+		const edited = await updateTask(actor, forSam.id, forSam.version, {
+			name: 'From Jo (edited)',
+			assigneeId: jo.id
+		});
+		expect(edited.assigneeId).toBe(jo.id);
+		await expect(
+			updateTask(actor, mine.id, mine.version, { assigneeId: sibling.id })
+		).rejects.toThrow(ForbiddenError);
+		await deleteTask(actor, mine.id);
+	});
+
+	it('without links, a Member is independent: own tasks only', async () => {
+		const casey = await actorFor(await createUser('member', 'Casey'));
+		await createTask(parent, { name: 'Sam’s', assigneeId: child.id });
+		const own = await createTask(parent, { name: 'Casey’s', assigneeId: casey.id });
+		expect((await listTasks(casey, {}, now)).open.map((t) => t.name)).toEqual(['Casey’s']);
+		// Full control over their own task, even one an Admin assigned.
+		await updateTask(casey, own.id, own.version, { name: 'Casey’s (renamed)' });
+		await deleteTask(casey, own.id);
+	});
+
+	it('lets overseers delete others’ comments on overseen tasks only', async () => {
+		const jo = await createUser('member', 'Jo');
+		await oversee(jo, child);
+		const actor = await actorFor(jo);
+		const samTask = await createTask(parent, { name: 'Sam’s', assigneeId: child.id });
+		const joTask = await createTask(parent, { name: 'Jo’s', assigneeId: jo.id });
+		const onSam = await addComment(child, samTask.id, 'Done!');
+		const onJo = await addComment(parent, joTask.id, 'Please hurry');
+		await deleteComment(actor, samTask.id, onSam);
+		await expect(deleteComment(actor, joTask.id, onJo)).rejects.toThrow(ForbiddenError);
+	});
+
+	it('loses access as soon as the link is removed, without moving tasks', async () => {
+		const jo = await createUser('member', 'Jo');
+		await oversee(jo, child);
+		const t = await createTask(parent, { name: 'Sam’s', assigneeId: child.id });
+		expect((await getTask(await actorFor(jo), t.id)).name).toBe('Sam’s');
+		await db.delete(oversight).where(eq(oversight.overseerId, jo.id));
+		await expect(getTask(await actorFor(jo), t.id)).rejects.toThrow(NotFoundError);
+		expect((await getTask(parent, t.id)).assignee.id).toBe(child.id);
 	});
 });
 

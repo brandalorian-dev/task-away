@@ -41,7 +41,7 @@ export const actions: Actions = {
 					.values({
 						username: data.username,
 						displayName: data.displayName,
-						role: 'parent',
+						accessLevel: 'admin',
 						credentialKind: 'password',
 						passwordHash
 					})

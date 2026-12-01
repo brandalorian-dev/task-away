@@ -16,6 +16,7 @@ Postgres, Tailwind. Plans and decisions: `docs/proj-mgmt/project-plan.md` (D1–
 
 - Imports use `#lib/...` subpath imports **with the `.ts` extension**; env comes from `src/env.ts` via `$app/env/private`.
 - Authorization lives only in `src/lib/server/policy/index.ts` (`can` / `assertCan`). Services call it; routes and components never re-implement rules.
+- Accounts are Admin / Member / Supervised with oversight links (M1-D14). `locals.user` is the policy actor and carries `oversees`; lists filter with `taskScope(actor)`. In tests, build Member actors with `actorFor()` so their links are loaded.
 - Services (`src/lib/server/tasks/service.ts` etc.) own all writes, in one transaction per user action. Anything a save creates (e.g. a new category) is created inside that transaction so a failed save leaves nothing behind.
 - Service errors: `ValidationError(fields)`, `NotFoundError` (also for tasks the actor may not see, D12), `ConflictError` (stale `version`), `ForbiddenError`. Routes map them with `serviceFailure` from `src/lib/server/http.ts`.
 - Forms send `''` for "not set". Validate IDs with `isUuid` before they reach SQL.

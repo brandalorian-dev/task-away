@@ -100,10 +100,15 @@
 	</Field>
 {/if}
 
-{#if editable.assignment && options.members.length > 0}
+{#if editable.assignment && options.members.length > 1}
 	<Field label="Assigned to" name="assigneeId" error={errors.assigneeId}>
 		{#snippet control({ id, describedBy })}
 			<select {id} name="assigneeId" class="input" aria-describedby={describedBy}>
+				<!-- Never let the browser fall back to the first option: that would quietly reassign the
+				     task on any save. Pages also add the current assignee by name when they can. -->
+				{#if v('assigneeId') && !options.members.some((m) => m.id === v('assigneeId'))}
+					<option value={v('assigneeId')} selected>Current assignee</option>
+				{/if}
 				{#each options.members as m (m.id)}
 					<option value={m.id} selected={m.id === v('assigneeId')}>{m.displayName}</option>
 				{/each}

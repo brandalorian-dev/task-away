@@ -3,14 +3,19 @@ import { eq, lt } from 'drizzle-orm';
 import { SESSION_DAYS } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { session, user, type Session, type User } from '#lib/server/db/schema.ts';
+import { loadOversees } from '#lib/server/members.ts';
+import { usesOversightLinks } from '#lib/server/policy/index.ts';
 import { DAY_MS, generateSessionToken, sessionIdFromToken, shouldRenew } from './token';
 
 export const SESSION_COOKIE = 'ta_session';
 
 export type SessionUser = Pick<
 	User,
-	'id' | 'username' | 'displayName' | 'role' | 'mustChangePassword'
->;
+	'id' | 'username' | 'displayName' | 'accessLevel' | 'mustChangePassword'
+> & {
+	/** Who this account oversees (M1-D14), loaded per request so link changes apply at once. */
+	oversees: ReadonlySet<string>;
+};
 
 export async function createSession(userId: string, userAgent: string | null) {
 	// Opportunistic cleanup: sessions whose cookies never come back would otherwise linger forever.
@@ -37,7 +42,7 @@ export async function validateSessionToken(
 				id: user.id,
 				username: user.username,
 				displayName: user.displayName,
-				role: user.role,
+				accessLevel: user.accessLevel,
 				mustChangePassword: user.mustChangePassword,
 				isActive: user.isActive
 			}
@@ -58,10 +63,11 @@ export async function validateSessionToken(
 		await db.update(session).set({ expiresAt: row.session.expiresAt }).where(eq(session.id, id));
 	}
 
-	const { id: userId, username, displayName, role, mustChangePassword } = row.user;
+	const { id: userId, username, displayName, accessLevel, mustChangePassword } = row.user;
+	const oversees = usesOversightLinks(accessLevel) ? await loadOversees(userId) : new Set<string>();
 	return {
 		session: row.session,
-		user: { id: userId, username, displayName, role, mustChangePassword }
+		user: { id: userId, username, displayName, accessLevel, mustChangePassword, oversees }
 	};
 }
 

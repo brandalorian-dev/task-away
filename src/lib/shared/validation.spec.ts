@@ -49,21 +49,21 @@ describe('memberSchema', () => {
 	const schema = memberSchema(6);
 	const base = { displayName: 'Sam', username: 'Sam', confirmSecret: '' };
 
-	it('accepts a child with a 6–12 digit PIN', () => {
+	it('accepts a Supervised account with a 6–12 digit PIN', () => {
 		const v = schema.parse({
 			...base,
-			role: 'child',
+			accessLevel: 'supervised',
 			credentialKind: 'pin',
 			secret: '123456',
 			confirmSecret: '123456'
 		});
-		expect(v).toMatchObject({ username: 'sam', role: 'child', credentialKind: 'pin' });
+		expect(v).toMatchObject({ username: 'sam', accessLevel: 'supervised', credentialKind: 'pin' });
 	});
 
 	it.each(['12345', '1234567890123', '12a456'])('rejects the PIN %j', (pin) => {
 		const r = schema.safeParse({
 			...base,
-			role: 'child',
+			accessLevel: 'supervised',
 			credentialKind: 'pin',
 			secret: pin,
 			confirmSecret: pin
@@ -72,10 +72,10 @@ describe('memberSchema', () => {
 		if (!r.success) expect(fieldErrors(r.error).secret).toBe('PINs are 6–12 digits.');
 	});
 
-	it('forces parents to use a password, even if a PIN is submitted', () => {
+	it('forces Admins to use a password, even if a PIN is submitted', () => {
 		const r = schema.safeParse({
 			...base,
-			role: 'parent',
+			accessLevel: 'admin',
 			credentialKind: 'pin',
 			secret: '123456',
 			confirmSecret: '123456'
@@ -84,7 +84,7 @@ describe('memberSchema', () => {
 		if (!r.success) expect(fieldErrors(r.error).secret).toBe('At least 8 characters.');
 		const ok = schema.parse({
 			...base,
-			role: 'parent',
+			accessLevel: 'admin',
 			credentialKind: 'pin',
 			secret: 'long enough',
 			confirmSecret: 'long enough'
@@ -95,7 +95,7 @@ describe('memberSchema', () => {
 	it('reports mismatched confirmation', () => {
 		const r = schema.safeParse({
 			...base,
-			role: 'child',
+			accessLevel: 'supervised',
 			credentialKind: 'pin',
 			secret: '123456',
 			confirmSecret: '654321'
@@ -124,7 +124,7 @@ describe('effectivePinMinLength', () => {
 			schema.parse({
 				displayName: 'Sam',
 				username: 'sam',
-				role: 'child',
+				accessLevel: 'supervised',
 				credentialKind: 'pin',
 				secret: pin,
 				confirmSecret: pin

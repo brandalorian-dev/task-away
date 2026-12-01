@@ -115,7 +115,7 @@
 
 <header class="mb-4 flex items-start justify-between gap-4">
 	<div>
-		{#if data.isParent}
+		{#if data.seesOthers}
 			<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
 			<p class="text-slate-600 dark:text-slate-300">Here’s what the family has on.</p>
 		{:else}
@@ -140,13 +140,13 @@
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are built from the current page URL -->
 <section aria-label="Filters" class="mb-6 flex flex-col gap-2">
-	{#if data.isParent}
+	{#if data.seesOthers}
 		<FilterChips label="Who" chips={whoChips} />
 	{/if}
 	{#if data.options.categories.length > 0}
 		<FilterChips label="Category" chips={categoryChips} />
 	{/if}
-	{#if data.isParent}
+	{#if data.seesOthers}
 		<FilterChips label="Status" chips={statusChips} />
 	{/if}
 </section>
@@ -166,7 +166,7 @@
 			<a href="/" class="mt-2 inline-block text-sm text-indigo-700 underline dark:text-indigo-300">
 				Clear filters
 			</a>
-		{:else if data.isParent}
+		{:else if data.seesOthers}
 			<p class="font-medium">No tasks yet.</p>
 		{:else}
 			<p class="font-medium">Nothing to do. Nice!</p>

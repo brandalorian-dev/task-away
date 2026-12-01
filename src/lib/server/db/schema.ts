@@ -8,6 +8,7 @@ import {
 	jsonb,
 	pgEnum,
 	pgTable,
+	primaryKey,
 	smallint,
 	text,
 	timestamp,
@@ -49,7 +50,8 @@ export const household = pgTable(
 	(t) => [check('household_singleton', sql`${t.id} = 1`)]
 );
 
-export const userRole = pgEnum('user_role', ['parent', 'child']);
+/** M1-D14: what an account can do. Declaration order is also the display order. */
+export const accessLevel = pgEnum('access_level', ['admin', 'member', 'supervised']);
 export const credentialKind = pgEnum('credential_kind', ['password', 'pin']);
 
 export const user = pgTable(
@@ -59,7 +61,7 @@ export const user = pgTable(
 		/** Stored lowercase; unique per install. */
 		username: text('username').notNull().unique(),
 		displayName: text('display_name').notNull(),
-		role: userRole('role').notNull(),
+		accessLevel: accessLevel('access_level').notNull(),
 		credentialKind: credentialKind('credential_kind').notNull().default('password'),
 		passwordHash: text('password_hash').notNull(),
 		/** Set after an admin reset; the user must choose a new password before using the app. */
@@ -69,6 +71,29 @@ export const user = pgTable(
 		...timestamps
 	},
 	(t) => [check('user_username_format', sql`${t.username} ~ '^[a-z0-9._-]{3,32}$'`)]
+);
+
+/**
+ * M1-D14: who oversees whom. An overseer (Admin or Member) sees and manages the tasks of the
+ * accounts they oversee (Member or Supervised). Admins oversee everyone implicitly, so links
+ * involving Admins are never stored; the member service enforces the level rules.
+ */
+export const oversight = pgTable(
+	'oversight',
+	{
+		overseerId: uuid('overseer_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		memberId: uuid('member_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.overseerId, t.memberId] }),
+		index('oversight_member_idx').on(t.memberId),
+		check('oversight_not_self', sql`${t.overseerId} <> ${t.memberId}`)
+	]
 );
 
 export const session = pgTable(
@@ -265,7 +290,7 @@ export const taskEvent = pgTable(
 export type Household = typeof household.$inferSelect;
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
-export type UserRole = (typeof userRole.enumValues)[number];
+export type AccessLevel = (typeof accessLevel.enumValues)[number];
 export type Status = typeof status.$inferSelect;
 export type StatusKind = (typeof statusKind.enumValues)[number];
 export type Category = typeof category.$inferSelect;

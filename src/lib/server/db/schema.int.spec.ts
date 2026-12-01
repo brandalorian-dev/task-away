@@ -26,7 +26,7 @@ describe('core task schema', () => {
 	});
 
 	it('rejects a due time without a due date (D19)', async () => {
-		const parent = await createUser('parent');
+		const parent = await createUser('admin');
 		const { todo } = await getStatuses();
 		await expect(
 			db.insert(task).values({

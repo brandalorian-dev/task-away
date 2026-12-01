@@ -15,6 +15,20 @@
       "when": 1796005388559,
       "tag": "0001_core_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796088813100,
+      "tag": "0002_access_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796088821329,
+      "tag": "0003_drop_roles",
+      "breakpoints": true
     }
   ]
 }

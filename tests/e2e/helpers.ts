@@ -13,10 +13,10 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  */
 export const BASE_URL = 'http://localhost:4173';
 
-/** Tests that change this password must change it back before they finish. */
+/** The Admin created at setup. Tests that change this password must change it back. */
 export const parent = { name: 'Alex', username: 'alex', password: 'correct horse battery' };
 
-/** Added by 03-family.e2e.ts; later files can sign in as this child. */
+/** A Supervised account added by 03-members.e2e.ts; later files can sign in as it. */
 export const child = { name: 'Sam', username: 'sam', pin: '246810' };
 
 export async function signIn(page: Page, password = parent.password) {

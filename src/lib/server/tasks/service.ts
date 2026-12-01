@@ -40,6 +40,7 @@ import { getHousehold } from '#lib/server/household.ts';
 import {
 	assertCan,
 	can,
+	taskScope,
 	type Actor,
 	type TaskAction,
 	type TaskRef
@@ -395,7 +396,11 @@ export async function updateTask(
 			if (next.kind !== 'done') set.closedAt = null;
 		}
 		if (set.categoryId != null) await assertActiveCategory(tx, set.categoryId);
-		if (set.assigneeId !== undefined) await assertAssignable(tx, set.assigneeId);
+		if (set.assigneeId !== undefined) {
+			// M1-D14: Members reassign only within their scope (Admins to anyone).
+			assertCan(actor, { action: 'task:assign-to', assigneeId: set.assigneeId });
+			await assertAssignable(tx, set.assigneeId);
+		}
 
 		const [updated] = await tx
 			.update(task)
@@ -491,9 +496,10 @@ export async function listTasks(
 ): Promise<TaskList> {
 	const timeZone = await householdTimeZone();
 	const conditions: SQL[] = [isNull(task.deletedAt)];
-	// D12: children only ever get their own tasks.
-	if (!can(actor, { action: 'task:view-all' })) conditions.push(eq(task.assigneeId, actor.id));
-	else if (filters.assigneeId) conditions.push(idFilter(task.assigneeId, filters.assigneeId));
+	// D12 / M1-D14: only tasks assigned to someone in the actor's scope, whatever filters say.
+	const scope = taskScope(actor);
+	if (!scope.all) conditions.push(inArray(task.assigneeId, scope.userIds));
+	if (filters.assigneeId) conditions.push(idFilter(task.assigneeId, filters.assigneeId));
 	if (filters.categoryId) conditions.push(idFilter(task.categoryId, filters.categoryId));
 	// The status filter narrows open tasks. Completed tasks stay visible regardless (so ticking a
 	// task done in a filtered view doesn't make it vanish, M1-D12), unless the filter is itself a

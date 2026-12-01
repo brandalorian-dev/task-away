@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { ACCESS_LEVEL_LABELS, type AccessLevelName } from '#lib/shared/access.ts';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { initialOf } from '#lib/shared/text.ts';
 
-	type Props = { displayName: string; role: 'parent' | 'child' };
-	let { displayName, role }: Props = $props();
+	type Props = { displayName: string; accessLevel: AccessLevelName };
+	let { displayName, accessLevel }: Props = $props();
 	const initial = $derived(initialOf(displayName));
 
 	let menu = $state<HTMLDetailsElement>();
@@ -45,7 +46,7 @@
 		class="absolute right-0 z-40 mt-2 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
 	>
 		<p class="px-3 py-2 text-xs text-slate-500 dark:text-slate-400">
-			Signed in as {displayName} ({role})
+			Signed in as {displayName} ({ACCESS_LEVEL_LABELS[accessLevel]})
 		</p>
 		<a
 			href={resolve('/account/password')}
