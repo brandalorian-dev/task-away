@@ -111,7 +111,9 @@ test('children see only their own tasks and can tick them off and back', async (
 	await page.getByRole('checkbox', { name: 'Math homework' }).click();
 	const done = page.locator('section[aria-labelledby="section-completed"]');
 	await expect(done.getByRole('heading')).toContainText('Done today');
-	await expect(done.getByText('Math homework')).toHaveClass(/line-through/);
+	await expect(done.locator('p.font-medium', { hasText: 'Math homework' })).toHaveClass(
+		/line-through/
+	);
 	await expect(page.getByRole('checkbox', { name: 'Math homework' })).toBeChecked();
 
 	await page.getByRole('checkbox', { name: 'Math homework' }).click();

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { dueFieldsSchema } from '#lib/server/due-date.ts';
 import { ValidationError } from '#lib/server/errors.ts';
 import { fieldErrors } from '#lib/shared/validation.ts';
 
@@ -15,30 +14,23 @@ export const commentBody = z
 	.min(1, 'Write a comment first.')
 	.max(2000, 'At most 2,000 characters.');
 
-const optionalId = z
-	.string()
-	.trim()
-	.transform((v) => (v === '' ? null : v))
-	.pipe(z.uuid({ message: 'Invalid selection.' }).nullable());
-
-/** Create-task form. `assigneeId` is optional (children always assign themselves). */
-export const newTaskSchema = z
-	.object({
-		name: taskName,
-		description: taskDescription.default(''),
-		assigneeId: optionalId.optional(),
-		categoryId: optionalId.optional()
-	})
-	.and(dueFieldsSchema);
-
 const uuid = z.uuid();
 /** True for a well-formed UUID; anything else must never reach a uuid column. */
 export function isUuid(value: unknown): value is string {
 	return uuid.safeParse(value).success;
 }
 
-export function parseOrThrow<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+/**
+ * Parses or throws a ValidationError. For a single value (not an object), pass the form field it
+ * came from so the error lands next to that field.
+ */
+export function parseOrThrow<T extends z.ZodType>(
+	schema: T,
+	value: unknown,
+	field?: string
+): z.output<T> {
 	const result = schema.safeParse(value);
-	if (!result.success) throw new ValidationError(fieldErrors(result.error));
-	return result.data;
+	if (result.success) return result.data;
+	if (field) throw new ValidationError({ [field]: result.error.issues[0]?.message });
+	throw new ValidationError(fieldErrors(result.error));
 }

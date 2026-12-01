@@ -36,6 +36,7 @@ open. All were confirmed on 2026-11-29 (see §11).
 | M1-D10 | **Due-date math on the server with `Temporal`** (built into Node 26). Browsers send a local date and optional time; the server converts using the household time zone. Display uses `Intl.DateTimeFormat`, which every target browser supports.                                 |
 | M1-D11 | **Child PINs default to 6 digits.** `pinMinLength` defaults to 6 (was 4). Parents can change it once household settings grow in M4.                                                                                                                                             |
 | M1-D12 | **Completed tasks stay visible until the end of the day.** Tasks closed today (household time zone) remain in the list, struck through, so children see their progress; older completed tasks appear only with "Show completed".                                                |
+| M1-D13 | **New task is a page, not a sheet** (decided while building M1.7). `/tasks/new` is a normal page linked from the list's "+ New task" button; the task detail keeps the drawer. A sheet can be layered on later without server changes.                                          |
 
 ## 3. Data Model Changes
 

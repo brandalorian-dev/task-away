@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { listActionHref } from './list-query.ts';
+	import { listActionHref, withListContext } from './list-query.ts';
 	import { toast } from '#lib/components/toast.svelte.ts';
 	import { CATEGORY_DOT } from './category-colors.ts';
 	import type { TaskRow } from '#lib/server/tasks/list-view.ts';
 
-	type Props = { row: TaskRow };
-	let { row }: Props = $props();
+	type Props = {
+		row: TaskRow;
+		/** Opens the task in the list's drawer; without it (or JavaScript) the link navigates. */
+		onopen?: (event: MouseEvent, id: string) => void;
+	};
+	let { row, onopen }: Props = $props();
 	let pending = $state(false);
 </script>
 
@@ -84,7 +89,15 @@
 				? 'text-slate-400 line-through dark:text-slate-500'
 				: ''}"
 		>
-			{row.name}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved, plus ?list= -->
+			<a
+				href={withListContext(resolve('/(app)/tasks/[id]', { id: row.id }), page.url.search)}
+				class="hover:underline focus-visible:underline"
+				onclick={(event) => onopen?.(event, row.id)}
+			>
+				{row.name}
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		</p>
 		{#if row.dueLabel || row.category}
 			<p

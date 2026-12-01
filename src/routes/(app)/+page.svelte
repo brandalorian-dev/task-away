@@ -1,11 +1,42 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { goto, preloadData, pushState } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import Drawer from '#lib/components/Drawer.svelte';
+	import TaskDetail from '#lib/components/tasks/TaskDetail.svelte';
+	import type { TaskPageData } from '#lib/components/tasks/types.ts';
 	import FilterChips from '#lib/components/tasks/FilterChips.svelte';
 	import TaskRow from '#lib/components/tasks/TaskRow.svelte';
-	import { listHref } from '#lib/components/tasks/list-query.ts';
+	import { listActionHref, listHref, withListContext } from '#lib/components/tasks/list-query.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	/**
+	 * Opens a task in the drawer with shallow routing: the URL becomes /tasks/<id> (so it can be
+	 * shared and Back closes it) without leaving the list. Modified clicks open the full page.
+	 */
+	async function openTask(event: MouseEvent, id: string) {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+			return;
+		}
+		event.preventDefault();
+		const href = resolve('/(app)/tasks/[id]', { id });
+		const result = await preloadData(href);
+		if (result.type === 'loaded' && result.status === 200) {
+			await pushState(href, {
+				taskDrawer: result.data as TaskPageData,
+				listSearch: page.url.search
+			});
+		} else {
+			await goto(href);
+		}
+	}
+
+	const newTaskHref = $derived(
+		withListContext(resolve('/(app)/tasks/new'), page.url.search, { for: data.filters.who })
+	);
 
 	const withParams = (changes: Record<string, string | undefined>) =>
 		listHref(page.url.search, changes);
@@ -55,16 +86,47 @@
 	</p>
 {/if}
 
-<header class="mb-4">
-	{#if data.isParent}
-		<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
-		<p class="text-slate-600 dark:text-slate-300">Here’s what the family has on.</p>
-	{:else}
-		<h1 class="text-xl font-semibold">My tasks</h1>
-		<p class="text-slate-600 dark:text-slate-300">
-			Hi, {data.user.displayName}! Here’s what’s on your list.
-		</p>
-	{/if}
+{#if data.banner.created}
+	<p
+		role="status"
+		class="mb-4 rounded-md bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-200"
+	>
+		Task added.
+	</p>
+{:else if data.banner.restored}
+	<p
+		role="status"
+		class="mb-4 rounded-md bg-green-50 p-3 text-sm text-green-800 dark:bg-green-950 dark:text-green-200"
+	>
+		Task restored.
+	</p>
+{:else if data.banner.deletedId}
+	<div
+		role="status"
+		class="mb-4 flex items-center justify-between gap-3 rounded-md bg-slate-800 p-3 text-sm text-white dark:bg-slate-200 dark:text-slate-900"
+	>
+		<span>Task deleted.</span>
+		<form method="POST" action={listActionHref(page.url.search, 'restore')} use:enhance>
+			<input type="hidden" name="taskId" value={data.banner.deletedId} />
+			<button class="font-semibold underline">Undo</button>
+		</form>
+	</div>
+{/if}
+
+<header class="mb-4 flex items-start justify-between gap-4">
+	<div>
+		{#if data.isParent}
+			<h1 class="text-xl font-semibold">Hi, {data.user.displayName}</h1>
+			<p class="text-slate-600 dark:text-slate-300">Here’s what the family has on.</p>
+		{:else}
+			<h1 class="text-xl font-semibold">My tasks</h1>
+			<p class="text-slate-600 dark:text-slate-300">
+				Hi, {data.user.displayName}! Here’s what’s on your list.
+			</p>
+		{/if}
+	</div>
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus ?for= and ?list= -->
+	<a href={newTaskHref} class="btn-primary shrink-0">+ New task</a>
 </header>
 
 {#if form?.message}
@@ -126,7 +188,7 @@
 			</h2>
 			<ul class="card divide-y divide-slate-200 p-0 dark:divide-slate-800">
 				{#each section.rows as row (row.id)}
-					<TaskRow {row} />
+					<TaskRow {row} onopen={openTask} />
 				{/each}
 			</ul>
 		</section>
@@ -143,7 +205,7 @@
 			</h2>
 			<ul class="card divide-y divide-slate-200 p-0 dark:divide-slate-800">
 				{#each data.completed as row (row.id)}
-					<TaskRow {row} />
+					<TaskRow {row} onopen={openTask} />
 				{/each}
 			</ul>
 		</section>
@@ -188,3 +250,9 @@
 	</nav>
 </div>
 <!-- eslint-enable svelte/no-navigation-without-resolve -->
+
+{#if page.state.taskDrawer}
+	<Drawer label={page.state.taskDrawer.task.name} onclose={() => history.back()}>
+		<TaskDetail data={page.state.taskDrawer} inDrawer listSearch={page.state.listSearch} />
+	</Drawer>
+{/if}
