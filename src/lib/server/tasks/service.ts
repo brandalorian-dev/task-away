@@ -318,7 +318,10 @@ export async function createTask(actor: Actor, input: NewTask): Promise<Task> {
 			categoryId: created.categoryId,
 			assigneeId: created.assigneeId,
 			dueAt: toJson(created.dueAt),
-			dueHasTime: created.dueHasTime
+			dueHasTime: created.dueHasTime,
+			// Date-only due dates are 23:59 in this zone; history draws them in it, so a later
+			// household time zone change can't shift them to another day.
+			timeZone
 		});
 		return created;
 	});
@@ -409,7 +412,10 @@ export async function updateTask(
 			.returning();
 		if (!updated) throw new ConflictError();
 
-		await recordEvent(tx, taskId, actor.id, 'task.updated', { changes });
+		await recordEvent(tx, taskId, actor.id, 'task.updated', {
+			changes,
+			...(changes.dueAt || changes.dueHasTime ? { timeZone } : {})
+		});
 		return updated;
 	});
 }

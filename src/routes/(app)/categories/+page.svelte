@@ -8,8 +8,15 @@
 	const archived = $derived(data.categories.filter((c) => c.isArchived));
 	const errorFor = (id: string) =>
 		form && 'errors' in form && form.id === id ? form.errors : undefined;
+	/** A success message for this row (green). */
 	const messageFor = (id: string) =>
-		form && form.id === id ? ('done' in form ? form.done : form.message) : undefined;
+		form && form.id === id && 'done' in form ? form.done : undefined;
+	/** A failure for this row (red): a field error, or the action's message. */
+	const problemFor = (id: string) => {
+		if (!form || form.id !== id || 'done' in form) return undefined;
+		const errors = 'errors' in form ? form.errors : undefined;
+		return errors?.name ?? errors?.color ?? form.message;
+	};
 	const valueFor = (id: string, key: 'name' | 'color', fallback: string) =>
 		form && 'values' in form && form.id === id ? (form.values?.[key] ?? fallback) : fallback;
 	let submitting = $state(false);
@@ -113,10 +120,8 @@
 					<p class="text-sm text-slate-500 dark:text-slate-400">
 						{c.taskCount === 1 ? '1 task' : `${c.taskCount} tasks`}
 					</p>
-					{#if errorFor(c.id)?.name || errorFor(c.id)?.color}
-						<p role="alert" class="text-sm text-red-700 dark:text-red-400">
-							{errorFor(c.id)?.name ?? errorFor(c.id)?.color}
-						</p>
+					{#if problemFor(c.id)}
+						<p role="alert" class="text-sm text-red-700 dark:text-red-400">{problemFor(c.id)}</p>
 					{:else if messageFor(c.id)}
 						<p role="status" class="text-sm text-green-700 dark:text-green-400">
 							{messageFor(c.id)}
@@ -145,8 +150,8 @@
 			{@render colorSelect('new', valueFor('new', 'color', ''), 'New category color', true)}
 			<button class="btn-primary" disabled={submitting}>Add</button>
 		</div>
-		{#if errorFor('new')?.name}
-			<p role="alert" class="text-sm text-red-700 dark:text-red-400">{errorFor('new')?.name}</p>
+		{#if problemFor('new')}
+			<p role="alert" class="text-sm text-red-700 dark:text-red-400">{problemFor('new')}</p>
 		{:else if messageFor('new')}
 			<p role="status" class="text-sm text-green-700 dark:text-green-400">{messageFor('new')}</p>
 		{/if}
@@ -177,9 +182,13 @@
 								</button>
 							</form>
 						</div>
-						{#if errorFor(c.id)?.name}
-							<p role="alert" class="text-sm text-red-700 dark:text-red-400">
-								{errorFor(c.id)?.name}
+						{#if problemFor(c.id)}
+							<p role="alert" class="text-sm text-red-700 dark:text-red-400">{problemFor(c.id)}</p>
+						{:else if messageFor(c.id)}
+							<!-- Shown here too: an archived category moves to this list, so this is where
+							     "Archived." is seen. -->
+							<p role="status" class="text-sm text-green-700 dark:text-green-400">
+								{messageFor(c.id)}
 							</p>
 						{/if}
 					</li>

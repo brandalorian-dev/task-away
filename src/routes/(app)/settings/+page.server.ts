@@ -12,9 +12,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const household = await getHousehold();
 	if (!household) error(500, 'Household not found');
 	const moved = Number(url.searchParams.get('moved'));
+	// The household's zone may be an alias the server doesn't list (setup accepts the browser's
+	// zone). Always offer it, or the select would fall back to UTC and a rename would move every
+	// date-only task to a new zone.
+	const zones = Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC');
+	const timeZones = ['UTC', ...zones];
+	if (!timeZones.includes(household.timeZone)) timeZones.unshift(household.timeZone);
 	return {
 		settings: { name: household.name, timeZone: household.timeZone },
-		timeZones: ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')],
+		timeZones,
 		saved: url.searchParams.has('saved'),
 		moved: Number.isSafeInteger(moved) && moved > 0 ? moved : 0
 	};

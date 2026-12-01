@@ -116,11 +116,16 @@ export function describeHistory(
 	let dueHasTime = false;
 	const name = (map: Record<string, string>, id: unknown, fallback: string) =>
 		typeof id === 'string' ? (map[id] ?? fallback) : fallback;
-	const due = (value: unknown, hasTime: boolean) =>
+	/**
+	 * A due value from an event. Timed values are instants, shown in the household's current zone.
+	 * Date-only values are 23:59 in the zone the event was written in (recorded since M1.9), so
+	 * they are drawn in that zone and keep their date after a household time zone change.
+	 */
+	const due = (value: unknown, hasTime: boolean, zone: string) =>
 		typeof value === 'string'
 			? formatDueAbsolute(
 					{ dueAt: new Date(value), dueHasTime: hasTime },
-					opts.timeZone,
+					hasTime ? opts.timeZone : zone,
 					opts.locale
 				)
 			: '';
@@ -128,6 +133,7 @@ export function describeHistory(
 	return timeline.map((entry) => {
 		const p = entry.payload;
 		const lines: string[] = [];
+		const zone = typeof p.timeZone === 'string' ? p.timeZone : opts.timeZone;
 		switch (entry.type) {
 			case 'task.created': {
 				dueHasTime = p.dueHasTime === true;
@@ -140,6 +146,14 @@ export function describeHistory(
 			}
 			case 'task.updated': {
 				const changes = (p.changes ?? {}) as Record<string, [unknown, unknown]>;
+				const tzChange = p.timeZoneChange as { from?: unknown; to?: unknown } | undefined;
+				if (tzChange && typeof tzChange.from === 'string' && typeof tzChange.to === 'string') {
+					const date = due(changes.dueAt?.[1], false, tzChange.to);
+					lines.push(
+						`changed the household time zone from ${tzChange.from} to ${tzChange.to}; the due date stays ${date}`
+					);
+					break;
+				}
 				const prevHasTime = dueHasTime;
 				if (changes.dueHasTime) dueHasTime = changes.dueHasTime[1] === true;
 				for (const [field, [from, to]] of Object.entries(changes)) {
@@ -162,9 +176,9 @@ export function describeHistory(
 							if (!to) return `removed the category ${name(names.categories, from, 'unknown')}`;
 							return `changed the category from ${name(names.categories, from, 'unknown')} to ${name(names.categories, to, 'unknown')}`;
 						case 'dueAt':
-							if (!from) return `set the due date to ${due(to, dueHasTime)}`;
+							if (!from) return `set the due date to ${due(to, dueHasTime, zone)}`;
 							if (!to) return 'removed the due date';
-							return `changed the due date from ${due(from, prevHasTime)} to ${due(to, dueHasTime)}`;
+							return `changed the due date from ${due(from, prevHasTime, zone)} to ${due(to, dueHasTime, zone)}`;
 						case 'dueHasTime':
 							// Covered by dueAt when both change; alone, only the time was added or removed.
 							if (changes.dueAt) return null;

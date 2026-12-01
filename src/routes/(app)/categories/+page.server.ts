@@ -1,15 +1,17 @@
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import {
+	categoryColor,
 	createCategory,
 	listCategoriesForManagement,
 	moveCategory,
 	setCategoryArchived,
 	updateCategory
 } from '#lib/server/categories.ts';
-import { CATEGORY_COLORS, type CategoryColor } from '#lib/server/db/schema.ts';
+import { CATEGORY_COLORS } from '#lib/server/db/schema.ts';
 import { serviceFailure } from '#lib/server/http.ts';
 import { can } from '#lib/server/policy/index.ts';
+import { parseOrThrow } from '#lib/server/tasks/validation.ts';
 import { formText } from '#lib/shared/validation.ts';
 
 const FORBIDDEN = 'Only Admins can manage categories.';
@@ -45,17 +47,20 @@ function guard(locals: App.Locals) {
 	return actor;
 }
 
-const asColor = (v: string): CategoryColor | undefined => CATEGORY_COLORS.find((c) => c === v);
-
 export const actions: Actions = {
 	add: async ({ request, locals }) => {
 		const actor = guard(locals);
 		const form = await request.formData();
 		const values = { name: formText(form, 'name'), color: formText(form, 'color') };
+		// '' means "pick a color for me"; anything else must be a palette color.
 		return run(
 			'new',
 			values,
-			() => createCategory(actor, { name: values.name, color: asColor(values.color) }),
+			async () => {
+				const color =
+					values.color === '' ? undefined : parseOrThrow(categoryColor, values.color, 'color');
+				await createCategory(actor, { name: values.name, color });
+			},
 			`Added ${values.name.trim()}.`
 		);
 	},

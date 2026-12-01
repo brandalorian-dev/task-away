@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { child, signIn, signInAs } from './helpers';
+import { child, postForm, signIn, signInAs } from './helpers';
 import { closeDb, HOUSEHOLD_TZ, localDate, seedTask, sql, taskByName } from './db';
 
 test.describe.configure({ mode: 'serial' });
@@ -84,6 +84,7 @@ test('archiving hides a category from pickers and filters until restored', async
 	await row(page, 'Tools').getByRole('button', { name: 'Archive Tools' }).click();
 	const archived = page.getByRole('list', { name: 'Archived categories' });
 	await expect(archived.getByRole('listitem', { name: 'Tools' })).toBeVisible();
+	await expect(archived.getByRole('status')).toHaveText('Archived.');
 
 	await page.goto('/');
 	const filter = page.getByRole('list', { name: 'Category filter' });
@@ -94,6 +95,27 @@ test('archiving hides a category from pickers and filters until restored', async
 	await page.getByRole('button', { name: 'Restore Tools' }).click();
 	await expect(row(page, 'Tools')).toBeVisible();
 	await page.close();
+});
+
+test('the add form rejects a color outside the palette (review fix)', async () => {
+	const page = await open(admin, '/categories');
+	const res = await postForm(page.request, '/categories?/add', { name: 'Plaid', color: 'plaid' });
+	expect(res.status()).toBe(400);
+	await page.reload();
+	await expect(row(page, 'Plaid')).toHaveCount(0);
+	await page.close();
+});
+
+test('settings keep a time zone alias the server does not list (review fix)', async () => {
+	// Setup accepts the browser's zone, which may be an alias such as Asia/Kolkata.
+	await sql()`update household set time_zone = 'Asia/Kolkata'`;
+	const page = await open(admin, '/settings');
+	try {
+		await expect(page.getByLabel('Time zone')).toHaveValue('Asia/Kolkata');
+	} finally {
+		await sql()`update household set time_zone = ${HOUSEHOLD_TZ}`;
+		await page.close();
+	}
 });
 
 test('changing the time zone keeps date-only tasks on their date (D16)', async () => {

@@ -6,7 +6,8 @@ import { toDueFields } from '#lib/server/due-date.ts';
 import { ValidationError } from '#lib/server/errors.ts';
 import { getHousehold, updateHousehold } from '#lib/server/household.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
-import { createTask, deleteTask } from '#lib/server/tasks/service.ts';
+import { buildDetailView } from '#lib/server/tasks/detail-view.ts';
+import { createTask, deleteTask, getTask, updateTask } from '#lib/server/tasks/service.ts';
 import { createHousehold, createUser, resetData } from '#lib/server/testing/fixtures.ts';
 
 beforeEach(resetData);
@@ -76,5 +77,31 @@ describe('household settings (M1-D4)', () => {
 			dueTime: '12:30',
 			version: timed.version
 		});
+	});
+
+	it('records why each task moved, and history keeps earlier dates on their day (review fix)', async () => {
+		await createHousehold('America/Los_Angeles');
+		const admin = await createUser('admin');
+		const t = await createTask(admin, { name: 'x' });
+		const set = await updateTask(admin, t.id, t.version, {
+			due: { dueDate: '2026-12-07', dueTime: '' }
+		});
+		await updateHousehold(admin, { name: 'Home', timeZone: 'Europe/Berlin' });
+
+		const [row] = await db.select().from(task).where(eq(task.id, t.id));
+		expect(row.updatedAt.getTime()).toBeGreaterThan(set.updatedAt.getTime());
+		const view = buildDetailView(await getTask(admin, t.id), {
+			timeZone: 'Europe/Berlin',
+			locale: 'en-US',
+			now: new Date('2026-12-01T12:00:00Z')
+		});
+		expect(view.history.map((h) => h.lines)).toEqual([
+			[
+				'changed the household time zone from America/Los_Angeles to Europe/Berlin; the due date stays Dec 7, 2026'
+			],
+			['set the due date to Dec 7, 2026'],
+			['created this task']
+		]);
+		expect(view.due.dueDate).toBe('2026-12-07');
 	});
 });
