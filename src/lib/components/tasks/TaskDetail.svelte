@@ -5,7 +5,9 @@
 	import { toast } from '#lib/components/toast.svelte.ts';
 	import { listReturnHref } from './list-query.ts';
 	import { CATEGORY_DOT } from './category-colors.ts';
+	import TaskComments from './TaskComments.svelte';
 	import TaskFields from './TaskFields.svelte';
+	import TaskHistory from './TaskHistory.svelte';
 	import type { TaskFormResult, TaskPageData } from './types.ts';
 
 	type Props = {
@@ -20,7 +22,10 @@
 	let { data, form = null, saved = false, inDrawer = false, listSearch = '' }: Props = $props();
 
 	let localForm = $state<TaskFormResult | null>(null);
-	const result = $derived(inDrawer ? localForm : form);
+	const anyResult = $derived(inDrawer ? localForm : form);
+	// Comment actions tag their failures, so they show by the comments, not the task form.
+	const result = $derived(anyResult?.form === 'comment' ? null : anyResult);
+	const commentResult = $derived(anyResult?.form === 'comment' ? anyResult : null);
 	const t = $derived(data.task);
 	const p = $derived(t.permissions);
 	const editable = $derived({
@@ -61,43 +66,51 @@
 		}
 	}
 
-	const handleSubmit: SubmitFunction = () => {
-		submitting = true;
-		return async ({ result: r, update }) => {
-			try {
-				if (!inDrawer) {
-					await update({ reset: false });
-					return;
-				}
-				if (r.type === 'redirect' && r.location.startsWith(href)) {
-					localForm = null;
-					await refreshDrawer();
-					toast('Saved.');
-				} else if (r.type === 'redirect') {
-					// Replace the drawer's history entry, so Back doesn't reopen a deleted task.
-					// eslint-disable-next-line svelte/no-navigation-without-resolve -- server-issued redirect
-					await goto(r.location, { replaceState: true, invalidateAll: true });
-				} else if (r.type === 'failure') {
-					localForm = r.data as TaskFormResult;
-					if (r.status === 409) {
-						toast('Someone else changed this task. Showing the latest.');
+	/** Enhances a form on this task; `success` is the drawer's toast after it worked. */
+	const submitWith =
+		(success: string): SubmitFunction =>
+		() => {
+			submitting = true;
+			return async ({ result: r, update }) => {
+				try {
+					if (!inDrawer) {
+						await update({ reset: false });
+						return;
+					}
+					if (r.type === 'redirect' && r.location.startsWith(href)) {
 						localForm = null;
 						await refreshDrawer();
+						toast(success);
+					} else if (r.type === 'redirect') {
+						// Replace the drawer's history entry, so Back doesn't reopen a deleted task.
+						// eslint-disable-next-line svelte/no-navigation-without-resolve -- server-issued redirect
+						await goto(r.location, { replaceState: true, invalidateAll: true });
+					} else if (r.type === 'failure') {
+						localForm = r.data as TaskFormResult;
+						if (r.status === 409) {
+							toast('Someone else changed this task. Showing the latest.');
+							localForm = null;
+							await refreshDrawer();
+						} else if (r.status === 404) {
+							// A comment deleted meanwhile: say so and show the comments as they are now.
+							toast(localForm.message ?? 'That was already deleted.');
+							localForm = null;
+							await refreshDrawer();
+						}
+					} else if (r.type === 'error' && (r.status === 403 || r.status === 404)) {
+						toast('That task has changed or is no longer yours.');
+						// eslint-disable-next-line svelte/no-navigation-without-resolve -- the list, filters kept
+						await goto(listReturnHref(listSearch), { replaceState: true, invalidateAll: true });
+					} else if (r.type === 'error') {
+						toast('Something went wrong. Please try again.');
 					}
-				} else if (r.type === 'error' && (r.status === 403 || r.status === 404)) {
-					toast('That task has changed or is no longer yours.');
-					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the list, filters kept
-					await goto(listReturnHref(listSearch), { replaceState: true, invalidateAll: true });
-				} else if (r.type === 'error') {
-					toast('Something went wrong. Please try again.');
+				} catch {
+					toast('Couldn’t reach the server. Check your connection and try again.');
+				} finally {
+					submitting = false;
 				}
-			} catch {
-				toast('Couldn’t reach the server. Check your connection and try again.');
-			} finally {
-				submitting = false;
-			}
+			};
 		};
-	};
 </script>
 
 <article class="flex flex-col gap-6" aria-labelledby="task-title">
@@ -171,7 +184,7 @@
 				method="POST"
 				action="{href}?/update"
 				class="card flex flex-col gap-4"
-				use:enhance={handleSubmit}
+				use:enhance={submitWith('Saved.')}
 			>
 				<input type="hidden" name="version" value={t.version} />
 				<input type="hidden" name="listSearch" value={listSearch} />
@@ -191,7 +204,7 @@
 	{/if}
 
 	{#if p.delete}
-		<form method="POST" action="{href}?/delete" use:enhance={handleSubmit}>
+		<form method="POST" action="{href}?/delete" use:enhance={submitWith('Task deleted.')}>
 			<input type="hidden" name="listSearch" value={listSearch} />
 			<button
 				class="btn-secondary border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
@@ -201,4 +214,16 @@
 			</button>
 		</form>
 	{/if}
+
+	<TaskComments
+		comments={t.comments}
+		canComment={p.comment}
+		result={commentResult}
+		{href}
+		{listSearch}
+		{submitting}
+		{submitWith}
+	/>
+
+	<TaskHistory history={t.history} />
 </article>

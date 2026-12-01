@@ -8,6 +8,14 @@ export class NotFoundError extends Error {
 	}
 }
 
+/** The comment is gone (deleted meanwhile), though its task may still be visible. */
+export class CommentNotFoundError extends NotFoundError {
+	constructor() {
+		super('Comment not found');
+		this.name = 'CommentNotFoundError';
+	}
+}
+
 /** Someone else changed the record since it was loaded (M1-D3). */
 export class ConflictError extends Error {
 	constructor() {

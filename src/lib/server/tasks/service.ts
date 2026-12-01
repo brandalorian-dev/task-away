@@ -30,7 +30,12 @@ import {
 	type TaskEventType
 } from '#lib/server/db/schema.ts';
 import { dueFieldsSchema, startOfLocalDay, toDue, type DueFields } from '#lib/server/due-date.ts';
-import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import {
+	CommentNotFoundError,
+	ConflictError,
+	NotFoundError,
+	ValidationError
+} from '#lib/server/errors.ts';
 import { getHousehold } from '#lib/server/household.ts';
 import {
 	assertCan,
@@ -645,19 +650,19 @@ export async function addComment(actor: Actor, taskId: string, body: string): Pr
  * task mutation, so no deadlocks) and then the comment itself.
  */
 async function loadComment(tx: Tx, actor: Actor, commentId: string) {
-	if (!isUuid(commentId)) throw new NotFoundError('Comment not found');
+	if (!isUuid(commentId)) throw new CommentNotFoundError();
 	const [peek] = await tx
 		.select({ taskId: comment.taskId })
 		.from(comment)
 		.where(eq(comment.id, commentId));
-	if (!peek) throw new NotFoundError('Comment not found');
+	if (!peek) throw new CommentNotFoundError();
 	const parent = await loadVisibleTask(tx, actor, peek.taskId, { forUpdate: true });
 	const [row] = await tx
 		.select()
 		.from(comment)
 		.where(and(eq(comment.id, commentId), isNull(comment.deletedAt)))
 		.for('update');
-	if (!row) throw new NotFoundError('Comment not found');
+	if (!row) throw new CommentNotFoundError();
 	return { row, check: { comment: { authorId: row.authorId }, task: ref(parent) } };
 }
 

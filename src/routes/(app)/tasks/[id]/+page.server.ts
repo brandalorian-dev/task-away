@@ -8,13 +8,21 @@ import {
 	withListContext
 } from '#lib/components/tasks/list-query.ts';
 import { listActiveCategories } from '#lib/server/categories.ts';
-import { NotFoundError } from '#lib/server/errors.ts';
+import { CommentNotFoundError, NotFoundError } from '#lib/server/errors.ts';
 import { serviceFailure } from '#lib/server/http.ts';
 import { listAssignableMembers } from '#lib/server/members.ts';
 import { buildDetailView } from '#lib/server/tasks/detail-view.ts';
 import { readTaskForm, toTaskPatch } from '#lib/server/tasks/form.ts';
 import { pickLocale } from '#lib/server/tasks/list-view.ts';
-import { deleteTask, getTask, listStatuses, updateTask } from '#lib/server/tasks/service.ts';
+import {
+	addComment,
+	deleteComment,
+	deleteTask,
+	editComment,
+	getTask,
+	listStatuses,
+	updateTask
+} from '#lib/server/tasks/service.ts';
 
 export const load: PageServerLoad = async ({ params, locals, parent, request, url }) => {
 	const actor = locals.user!;
@@ -65,6 +73,26 @@ function formString(form: FormData, key: string): string {
 	return typeof value === 'string' ? value : '';
 }
 
+/** Back to this task's comments, keeping the list context (post-redirect-get). */
+function commentsHref(taskId: string, form: FormData): string {
+	return `${withListContext(`/tasks/${taskId}`, formString(form, 'listSearch'))}#comments`;
+}
+
+/** A comment action's failure, tagged so the page shows it by the comments, not the task form. */
+function commentFailure(e: unknown, form: FormData) {
+	const commentId = formString(form, 'commentId') || undefined;
+	const values = { body: formString(form, 'body') };
+	if (e instanceof CommentNotFoundError) {
+		return fail(404, {
+			form: 'comment' as const,
+			commentId,
+			message: 'That comment was already deleted.'
+		});
+	}
+	const failure = serviceFailure(e);
+	return fail(failure.status, { ...failure.data, form: 'comment' as const, commentId, values });
+}
+
 export const actions: Actions = {
 	update: async ({ params, locals, request }) => {
 		const form = await request.formData();
@@ -95,5 +123,35 @@ export const actions: Actions = {
 		}
 		// Back to the list the task was opened from, filters intact (rebuilt, never trusted as a URL).
 		redirect(303, withBanner(listReturnHref(listSearch), 'deleted', params.id));
+	},
+
+	addComment: async ({ params, locals, request }) => {
+		const form = await request.formData();
+		try {
+			await addComment(locals.user!, params.id, formString(form, 'body'));
+		} catch (e) {
+			return commentFailure(e, form);
+		}
+		redirect(303, commentsHref(params.id, form));
+	},
+
+	editComment: async ({ params, locals, request }) => {
+		const form = await request.formData();
+		try {
+			await editComment(locals.user!, formString(form, 'commentId'), formString(form, 'body'));
+		} catch (e) {
+			return commentFailure(e, form);
+		}
+		redirect(303, commentsHref(params.id, form));
+	},
+
+	deleteComment: async ({ params, locals, request }) => {
+		const form = await request.formData();
+		try {
+			await deleteComment(locals.user!, formString(form, 'commentId'));
+		} catch (e) {
+			return commentFailure(e, form);
+		}
+		redirect(303, commentsHref(params.id, form));
 	}
 };

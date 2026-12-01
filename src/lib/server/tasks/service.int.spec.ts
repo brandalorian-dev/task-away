@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { category, status, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
-import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import {
+	CommentNotFoundError,
+	ConflictError,
+	NotFoundError,
+	ValidationError
+} from '#lib/server/errors.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
 import {
 	createHousehold,
@@ -439,7 +444,8 @@ describe('comments (M1-D9)', () => {
 		await expect(addComment(parent, t.id, '   ')).rejects.toThrow(ValidationError);
 		const c = await addComment(parent, t.id, 'Hi');
 		await deleteComment(parent, c);
-		await expect(editComment(parent, c, 'Back again')).rejects.toThrow(NotFoundError);
+		await expect(editComment(parent, c, 'Back again')).rejects.toThrow(CommentNotFoundError);
+		await expect(deleteComment(parent, c)).rejects.toThrow(CommentNotFoundError);
 	});
 });
 
