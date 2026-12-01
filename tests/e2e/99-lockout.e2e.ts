@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { BASE_URL, parent, postForm, signIn, signOut } from './helpers';
+import { USERNAME_LIMIT } from './limits';
 
 // Runs last (99-*): it locks the username for untrusted browsers for the rest of the run.
 test('a browser trusted by signing in can still sign in while others lock the username', async ({
@@ -19,7 +20,7 @@ test('a browser trusted by signing in can still sign in while others lock the us
 
 	// Someone else exhausts the per-username cap from untrusted browsers.
 	const attacker = await playwright.request.newContext({ baseURL: BASE_URL });
-	for (let i = 0; i < 50; i++) {
+	for (let i = 0; i < USERNAME_LIMIT; i++) {
 		await postForm(attacker, '/login', { username: parent.username, password: `guess ${i}` });
 	}
 	const blocked = await postForm(attacker, '/login', {

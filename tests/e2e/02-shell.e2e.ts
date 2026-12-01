@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { parent, signIn, signOut } from './helpers';
+import { parent, signIn, signOut, accountMenu } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -7,7 +7,7 @@ test('signed-in pages share the app shell with an account menu', async ({ page }
 	await signIn(page);
 	await expect(page.getByRole('banner').getByText('The Testers')).toBeVisible();
 
-	const menu = page.getByLabel(`Account menu for ${parent.name}`);
+	const menu = accountMenu(page, parent.name);
 	await expect(page.getByRole('link', { name: 'Change password' })).toBeHidden();
 	await menu.click();
 	await page.getByRole('link', { name: 'Change password' }).click();
@@ -20,7 +20,7 @@ test('signed-in pages share the app shell with an account menu', async ({ page }
 
 test('the account menu closes on outside click and on Escape', async ({ page }) => {
 	await signIn(page);
-	const menu = page.getByLabel(`Account menu for ${parent.name}`);
+	const menu = accountMenu(page, parent.name);
 	const changePassword = page.getByRole('link', { name: 'Change password' });
 
 	await menu.click();

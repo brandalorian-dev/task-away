@@ -3,8 +3,20 @@
 A simple, private task manager for families and shared households. You host it yourself, and
 everyone uses it from any browser or as an app installed on their phone (PWA).
 
-> **Status: early development (milestone M0).** It isn't ready to use yet. See the
+> **Status: first preview (v0.1, milestone M1).** The core task features work, but it is early
+> software: expect rough edges, and back up your data. See the
 > [project plan](docs/proj-mgmt/project-plan.md) for scope and milestones.
+
+## What works in v0.1
+
+- A setup wizard, then accounts for everyone in the household: Admins, Members, and Supervised
+  accounts (which can sign in with a PIN), with oversight links saying who manages whose tasks.
+- Tasks with categories, due dates (with optional times), comments, and a full history.
+- A task list grouped by when things are due, with filters that live in the URL, a quick "done"
+  tick, and a detail drawer for editing. Deleting a task can be undone.
+- Category management (rename, recolor, reorder, archive) and household settings, including a
+  time zone change that keeps date-only tasks on their date.
+- Works on phones and without JavaScript, and passes automated accessibility checks.
 
 ## Features (planned for v1.0)
 

@@ -74,10 +74,16 @@ Task Away is a simple, private family task manager that each household hosts its
 
 ## 4. Users and Permissions
 
+> **Superseded in M1 (M1-D14):** parent/child became three access levels plus oversight links.
+> The current model and its permission table are in [M1 plan §4.5](m1-plan.md). The matrix below
+> is the original design; "Parent" now reads as Admin (or a Member, for the people they oversee)
+> and "Child" as Supervised.
+
 ### 4.1 Roles
 
-- **Parent (admin):** full control of tasks, users, categories, statuses, and household settings. There can be several parents, and all have equal rights.
-- **Child:** works on tasks assigned to them and creates tasks for themselves.
+- **Admin** (was parent): full control of tasks, users, categories, statuses, and household settings. There can be several Admins, all with equal rights.
+- **Member:** manages their own tasks and the tasks of anyone they oversee.
+- **Supervised** (was child): works on tasks assigned to them and creates tasks for themselves.
 
 ### 4.2 Permission matrix (initial)
 
@@ -277,14 +283,14 @@ task-away/
 
 No dates are set. Each milestone ends with a working, demonstrable build.
 
-| Milestone                                        | Deliverables                                                                                                                                                                                              |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **M0: Foundation**                               | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
-| **M1: Core tasks** ([detailed plan](m1-plan.md)) | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
-| **M2: Collaboration**                            | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
-| **M3: Recurrence and notifications**             | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
-| **M4: PWA and polish**                           | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
-| **v1.0 release**                                 | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
+| Milestone                                                          | Deliverables                                                                                                                                                                                              |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **M0: Foundation**                                                 | Repo, AGPL-3.0 LICENSE, CONTRIBUTING (DCO sign-off), CI (lint, type-check, tests), multi-arch image build, Compose file, Drizzle baseline schema, setup wizard, auth and sessions, policy module skeleton |
+| **M1: Core tasks** ([detailed plan](m1-plan.md)), complete: v0.1.0 | Task create/view/edit/delete, categories, default statuses, due dates and time zone handling, the permission matrix, comments, activity history, the basic responsive UI                                  |
+| **M2: Collaboration**                                              | SSE live updates, optimistic concurrency, change requests, the verification flow, parent user management (including child credential reset)                                                               |
+| **M3: Recurrence and notifications**                               | pg-boss integration, recurring tasks (both generation modes), reminders, in-app, Web Push, ntfy, and optional email, notification preferences                                                             |
+| **M4: PWA and polish**                                             | Installable PWA, offline read, custom statuses in Advanced Settings, accessibility pass, dark mode, hosting docs (HTTPS, backups, Pi)                                                                     |
+| **v1.0 release**                                                   | Release candidate testing on amd64 and a Pi, security review, tagged release, published images                                                                                                            |
 
 ## 10. Quality and Security
 

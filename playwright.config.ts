@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { USERNAME_LIMIT } from './tests/e2e/limits.ts';
 
 const PORT = 4173;
 export const databaseUrl =
@@ -20,10 +21,11 @@ export default defineConfig({
 			PORT: String(PORT),
 			ORIGIN: `http://localhost:${PORT}`,
 			// Every test browser signs in from 127.0.0.1, so lift the per-address and per-device limits
-			// that real households never get near. The per-username cap stays at its default (50):
-			// 99-lockout.e2e.ts relies on it.
+			// that real households never get near. The per-username cap is raised for headroom (each
+			// fresh browser's sign-in counts); 99-lockout.e2e.ts exhausts it to prove it still works.
 			LOGIN_ATTEMPTS_PER_ADDRESS: '1000',
-			LOGIN_ATTEMPTS_PER_DEVICE: '1000'
+			LOGIN_ATTEMPTS_PER_DEVICE: '1000',
+			LOGIN_ATTEMPTS_PER_USERNAME: String(USERNAME_LIMIT)
 		}
 	}
 });

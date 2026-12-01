@@ -6,10 +6,10 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  * the parent's username locked for untrusted browsers.
  *
  * Login limits: playwright.config.ts lifts the per-address and per-device limits (all test
- * browsers share 127.0.0.1). The per-username cap of 50 attempts per 15 minutes from untrusted
- * browsers still applies, and each signIn() from a fresh browser counts toward it (success
- * doesn't reset it). The suite uses about 35 before 99-lockout deliberately exhausts it, so new
- * files should sign in once and reuse the session (see 06-comments-history.e2e.ts).
+ * browsers share 127.0.0.1) and raises the per-username cap to USERNAME_LIMIT (limits.ts). Each
+ * signIn() from a fresh browser counts toward that cap and success doesn't reset it: the suite
+ * uses about 45 of the Admin's attempts before 99-lockout deliberately exhausts the cap. Keep new
+ * files to one sign-in per person, reusing the session (see 06-comments-history.e2e.ts).
  */
 export const BASE_URL = 'http://localhost:4173';
 
@@ -31,8 +31,20 @@ export async function signInAs(page: Page, username: string, password: string) {
 	await expect(page).not.toHaveURL(/\/login(\?|$)/);
 }
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The account menu's toggle: a <summary> whose text ends "Account menu for <name>" (the avatar
+ * initial before it is hidden from screen readers). Matching the whole name avoids prefixes such
+ * as "Sam" matching "Samantha".
+ */
+export function accountMenu(page: Page, name?: string) {
+	const who = name ? escapeRegExp(name) : '.+';
+	return page.locator('summary', { hasText: new RegExp(`Account menu for\\s*${who}\\s*$`) });
+}
+
 export async function signOut(page: Page) {
-	await page.getByLabel(/^Account menu/).click();
+	await accountMenu(page).click();
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page).toHaveURL(/\/login$/);
 }
