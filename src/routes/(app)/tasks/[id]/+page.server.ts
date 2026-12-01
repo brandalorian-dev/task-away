@@ -138,7 +138,12 @@ export const actions: Actions = {
 	editComment: async ({ params, locals, request }) => {
 		const form = await request.formData();
 		try {
-			await editComment(locals.user!, formString(form, 'commentId'), formString(form, 'body'));
+			await editComment(
+				locals.user!,
+				params.id,
+				formString(form, 'commentId'),
+				formString(form, 'body')
+			);
 		} catch (e) {
 			return commentFailure(e, form);
 		}
@@ -148,7 +153,7 @@ export const actions: Actions = {
 	deleteComment: async ({ params, locals, request }) => {
 		const form = await request.formData();
 		try {
-			await deleteComment(locals.user!, formString(form, 'commentId'));
+			await deleteComment(locals.user!, params.id, formString(form, 'commentId'));
 		} catch (e) {
 			return commentFailure(e, form);
 		}

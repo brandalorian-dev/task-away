@@ -151,6 +151,7 @@ export function describeHistory(
 						case 'name':
 							return `renamed it from “${String(from)}” to “${String(to)}”`;
 						case 'description':
+							if (!from) return 'added details';
 							return to ? 'changed the details' : 'removed the details';
 						case 'statusId':
 							return `changed the status from ${name(names.statuses, from, 'unknown')} to ${name(names.statuses, to, 'unknown')}`;

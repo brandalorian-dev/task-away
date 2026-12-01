@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { goto, invalidateAll, preloadData, replaceState } from '$app/navigation';
+	import { goto, preloadData, refreshAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { toast } from '#lib/components/toast.svelte.ts';
 	import { listReturnHref } from './list-query.ts';
@@ -55,9 +55,11 @@
 	 * which shows the right error or sign-in, instead of keeping a stale version.
 	 */
 	async function refreshDrawer() {
-		// Invalidate first: it refreshes the list behind the drawer and clears SvelteKit's preload
-		// cache, which would otherwise hand back the task as it was when the drawer opened.
-		await invalidateAll();
+		// Refresh first: it reloads the list behind the drawer and clears SvelteKit's preload cache,
+		// which would otherwise hand back the task as it was when the drawer opened. refreshAll, not
+		// invalidateAll: that one resets page.state, which closes and rebuilds the whole drawer
+		// (losing drafts, focus, and scroll position).
+		await refreshAll();
 		const fresh = await preloadData(href);
 		if (fresh.type === 'loaded' && fresh.status === 200) {
 			await replaceState(href, { taskDrawer: fresh.data as TaskPageData, listSearch });
@@ -66,21 +68,30 @@
 		}
 	}
 
-	/** Enhances a form on this task; `success` is the drawer's toast after it worked. */
+	/**
+	 * Enhances a form on this task. `success` is the drawer's toast when the action stays on this
+	 * task (an action that leaves, like deleting the task, shows the destination's banner instead);
+	 * `onSuccess` runs after it worked, in the drawer or on the full page.
+	 */
 	const submitWith =
-		(success: string): SubmitFunction =>
+		(success: string | null, onSuccess?: () => void): SubmitFunction =>
 		() => {
 			submitting = true;
 			return async ({ result: r, update }) => {
 				try {
 					if (!inDrawer) {
 						await update({ reset: false });
+						if (r.type === 'redirect') onSuccess?.();
+						// A comment deleted meanwhile: the failure doesn't reload the page's data, so do
+						// it here, or the comment would stay on screen with its buttons.
+						if (r.type === 'failure' && r.status === 404) await refreshAll();
 						return;
 					}
 					if (r.type === 'redirect' && r.location.startsWith(href)) {
 						localForm = null;
 						await refreshDrawer();
-						toast(success);
+						onSuccess?.();
+						if (success) toast(success);
 					} else if (r.type === 'redirect') {
 						// Replace the drawer's history entry, so Back doesn't reopen a deleted task.
 						// eslint-disable-next-line svelte/no-navigation-without-resolve -- server-issued redirect
@@ -204,7 +215,7 @@
 	{/if}
 
 	{#if p.delete}
-		<form method="POST" action="{href}?/delete" use:enhance={submitWith('Task deleted.')}>
+		<form method="POST" action="{href}?/delete" use:enhance={submitWith(null)}>
 			<input type="hidden" name="listSearch" value={listSearch} />
 			<button
 				class="btn-secondary border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"

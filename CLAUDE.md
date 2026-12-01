@@ -21,7 +21,7 @@ Postgres, Tailwind. Plans and decisions: `docs/proj-mgmt/project-plan.md` (D1–
 - Forms send `''` for "not set". Validate IDs with `isUuid` before they reach SQL.
 - Every page must work without JavaScript (form actions, post-redirect-get); `use:enhance` only improves it. List filters live in the URL; use the helpers in `src/lib/components/tasks/list-query.ts` to keep them through actions and redirects. Pages opened from the list get the list's query via `withListContext` (a `list` URL parameter, then a hidden `listSearch` field) and return with `listReturnHref` (+ `withBanner`).
 - Svelte inputs use `defaultValue`, not `value` (hydration would wipe typed text). Because of that, re-key a form (`{#key version}`) when its data must replace what's on screen.
-- Shallow-routed drawer: call `invalidateAll()` before `preloadData()` (the preload cache is stale otherwise), and leave the drawer with `replaceState: true` when its task is gone.
+- Shallow-routed drawer: call `refreshAll()` (never `invalidateAll()`, which resets `page.state` and rebuilds the drawer) before `preloadData()` (the preload cache is stale otherwise), and leave the drawer with `replaceState: true` when its task is gone.
 - `vite.config.ts` must not import from `tests/` (excluded by `.dockerignore`, breaks the image build).
 - Write user-facing text in plain, friendly language.
 

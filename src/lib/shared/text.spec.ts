@@ -33,6 +33,12 @@ describe('linkify', () => {
 			{ text: 'http://x.org', href: 'http://x.org' },
 			{ text: '.' }
 		]);
+		expect(linkify('https://example.org/items[1] and {https://x.org/{id}}.')).toEqual([
+			{ text: 'https://example.org/items[1]', href: 'https://example.org/items[1]' },
+			{ text: ' and {' },
+			{ text: 'https://x.org/{id}', href: 'https://x.org/{id}' },
+			{ text: '}.' }
+		]);
 		expect(linkify('(https://en.wikipedia.org/wiki/Fish_(food))')[1]).toEqual({
 			text: 'https://en.wikipedia.org/wiki/Fish_(food)',
 			href: 'https://en.wikipedia.org/wiki/Fish_(food)'

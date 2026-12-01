@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { listActionHref, withListContext } from './list-query.ts';
@@ -28,12 +28,12 @@
 					try {
 						if (result.type === 'failure' && result.status === 409) {
 							toast('Someone else just changed this task. Showing the latest.');
-							await invalidateAll();
+							await refreshAll();
 						} else if (result.type === 'error') {
 							// 404/403: the task was reassigned, deleted, or is no longer ours to change.
 							// Refresh the list rather than replacing it with an error page.
 							toast('That task has changed or is no longer yours. Showing the latest.');
-							await invalidateAll();
+							await refreshAll();
 						} else if (result.type === 'failure') {
 							const message = (result.data as { message?: string } | undefined)?.message;
 							toast(message ?? 'Couldn’t update this task. Try again.');

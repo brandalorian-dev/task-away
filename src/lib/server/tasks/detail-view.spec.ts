@@ -36,7 +36,7 @@ describe('describeHistory', () => {
 						statusId: ['s-todo', 's-done'],
 						assigneeId: ['u-sam', 'u-robin'],
 						categoryId: ['c-chores', 'c-school'],
-						description: ['', 'Bins too']
+						description: ['Bins', 'Bins too']
 					}
 				})
 			])
@@ -56,12 +56,16 @@ describe('describeHistory', () => {
 			lines([
 				entry('task.updated', { changes: { categoryId: [null, 'c-chores'] } }),
 				entry('task.updated', { changes: { categoryId: ['c-chores', null] } }),
-				entry('task.updated', { changes: { dueAt: ['2026-12-06T05:59:00.000Z', null] } })
+				entry('task.updated', { changes: { dueAt: ['2026-12-06T05:59:00.000Z', null] } }),
+				entry('task.updated', { changes: { description: ['', 'Bins too'] } }),
+				entry('task.updated', { changes: { description: ['Bins too', ''] } })
 			])
 		).toEqual([
 			['set the category to Chores'],
 			['removed the category Chores'],
-			['removed the due date']
+			['removed the due date'],
+			['added details'],
+			['removed the details']
 		]);
 	});
 

@@ -143,3 +143,58 @@ test('comments work without JavaScript', async ({ browser }) => {
 	await expect(page.getByText('Checked it, looks great')).toBeVisible();
 	await context.close();
 });
+
+test('changes to other comments keep drafts in progress (review fix)', async () => {
+	const page = await pageFor(parentContext);
+	await page.getByRole('link', { name: TASK }).click();
+	const drawer = page.getByRole('dialog', { name: TASK });
+	for (const body of ['First note', 'Second note']) {
+		await drawer.getByLabel('Add a comment').fill(body);
+		await drawer.getByRole('button', { name: 'Add comment' }).click();
+		await expect(drawer.getByRole('paragraph').filter({ hasText: body })).toBeVisible();
+	}
+	const byText = (text: string) =>
+		drawer.getByRole('listitem', { name: `Comment by ${parent.name}` }).filter({ hasText: text });
+
+	await drawer.getByLabel('Add a comment').fill('Half-written');
+	const first = byText('First note');
+	await first.getByText('Edit', { exact: true }).click();
+	await first.getByLabel(`Edit comment by ${parent.name}`).fill('First note, revised');
+
+	await byText('Second note')
+		.getByRole('button', { name: `Delete comment by ${parent.name}` })
+		.click();
+	await expect(page.getByText('Comment deleted.')).toBeVisible();
+	await expect(drawer.getByRole('paragraph').filter({ hasText: 'Second note' })).toHaveCount(0);
+	await expect(drawer.getByLabel('Add a comment')).toHaveValue('Half-written');
+	await expect(first.getByLabel(`Edit comment by ${parent.name}`)).toHaveValue(
+		'First note, revised'
+	);
+	await page.close();
+});
+
+test('on the full page, a comment deleted meanwhile is shown as deleted (review fix)', async () => {
+	const task = await taskByName(TASK);
+	const page = await pageFor(parentContext, `/tasks/${task.id}`);
+	const comment = page
+		.getByRole('listitem', { name: `Comment by ${parent.name}` })
+		.filter({ hasText: 'First note' });
+	await expect(comment).toBeVisible();
+	await sql()`update comment set deleted_at = now() where body = 'First note'`;
+	const target = page
+		.getByRole('listitem', { name: `Comment by ${parent.name}` })
+		.nth(await commentIndex(page, 'First note'));
+	await comment.getByRole('button', { name: `Delete comment by ${parent.name}` }).click();
+	await expect(page.getByText('That comment was already deleted.')).toBeVisible();
+	await expect(target).toContainText('Comment deleted');
+	await expect(target.getByRole('button')).toHaveCount(0);
+	await page.close();
+});
+
+/** Position of a comment among the parent's comments (stable once its text is gone). */
+async function commentIndex(page: Page, text: string) {
+	const texts = await page
+		.getByRole('listitem', { name: `Comment by ${parent.name}` })
+		.allTextContents();
+	return texts.findIndex((t) => t.includes(text));
+}
