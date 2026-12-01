@@ -112,3 +112,28 @@ describe('describeHistory', () => {
 		]);
 	});
 });
+
+describe('describeHistory across time zone changes (review fix)', () => {
+	it('draws date-only values in the zone they were written in', () => {
+		// Dec 7 23:59 in Los Angeles is Dec 8 07:59 UTC: in Berlin that instant is Dec 8.
+		const setInLA = entry('task.updated', {
+			changes: { dueAt: [null, '2026-12-08T07:59:00.000Z'] },
+			timeZone: 'America/Los_Angeles'
+		});
+		expect(
+			describeHistory([setInLA], names, { timeZone: 'Europe/Berlin', locale: 'en-US' })[0].lines
+		).toEqual(['set the due date to Dec 7, 2026']);
+	});
+
+	it('describes a household time zone change and the date it kept', () => {
+		const moved = entry('task.updated', {
+			changes: { dueAt: ['2026-12-08T07:59:00.000Z', '2026-12-07T22:59:00.000Z'] },
+			timeZoneChange: { from: 'America/Los_Angeles', to: 'Europe/Berlin' }
+		});
+		expect(lines([moved])).toEqual([
+			[
+				'changed the household time zone from America/Los_Angeles to Europe/Berlin; the due date stays Dec 7, 2026'
+			]
+		]);
+	});
+});

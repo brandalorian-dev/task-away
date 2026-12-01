@@ -85,7 +85,7 @@
 		</fieldset>
 
 		<fieldset class="flex flex-col gap-4">
-			<legend class="mb-2 font-medium">Your parent account</legend>
+			<legend class="mb-2 font-medium">Your Admin account</legend>
 			<Field
 				label="Display name"
 				name="displayName"

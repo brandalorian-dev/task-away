@@ -41,3 +41,16 @@ describe('TaskFields assignee picker', () => {
 		expect(page.getByRole('option', { name: 'Current assignee' }).elements()).toHaveLength(0);
 	});
 });
+
+describe('TaskFields category picker', () => {
+	it('keeps a category missing from the options (archived) selected (review fix)', async () => {
+		await render(TaskFields, {
+			mode: 'edit',
+			values: { categoryId: 'old' },
+			errors: {},
+			editable: { ...editable, assignment: false, category: true },
+			options: { ...options, categories: [{ id: 'chores', name: 'Chores' }] }
+		});
+		await expect.element(page.getByLabelText('Category', { exact: true })).toHaveValue('old');
+	});
+});

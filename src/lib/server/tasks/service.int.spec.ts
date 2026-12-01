@@ -233,7 +233,9 @@ describe('updateTask: versions, closing, history', () => {
 			changes: {
 				name: ['Old', 'New'],
 				dueAt: [null, '2026-12-06T05:59:00.000Z']
-			}
+			},
+			// The zone date-only values were written in, so history keeps their date (M1.9).
+			timeZone: 'America/Chicago'
 		});
 	});
 

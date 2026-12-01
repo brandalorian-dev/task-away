@@ -123,6 +123,11 @@
 			{#snippet control({ id, describedBy })}
 				<select {id} name="categoryId" class="input" aria-describedby={describedBy}>
 					<option value="" selected={!v('categoryId')}>None</option>
+					<!-- As with the assignee: never fall back to "None" for a category the options lack
+					     (e.g. archived), or any save would quietly remove it. -->
+					{#if v('categoryId') && !options.categories.some((c) => c.id === v('categoryId'))}
+						<option value={v('categoryId')} selected>Current category</option>
+					{/if}
 					{#each options.categories as c (c.id)}
 						<option value={c.id} selected={c.id === v('categoryId')}>{c.name}</option>
 					{/each}
