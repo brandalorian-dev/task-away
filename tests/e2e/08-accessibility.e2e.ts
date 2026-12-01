@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { accountMenu, child, signIn, signInAs } from './helpers';
-import { closeDb, taskByName, userId } from './db';
+import { closeDb, sql, taskByName, userId } from './db';
 
 /**
  * M1.10: every page passes an axe scan with no serious or critical violations, and fits a phone
@@ -58,9 +58,22 @@ async function check(page: Page, label: string) {
 	}
 }
 
-async function visit(context: BrowserContext, path: string, label = path) {
+/**
+ * Opens a page and scans it, after checking it is the page we meant: the expected status, no
+ * redirect (an expired session would land on /login and scan that instead), and a main heading.
+ */
+async function visit(
+	context: BrowserContext,
+	path: string,
+	{ label = path, status = 200 }: { label?: string; status?: number } = {}
+) {
 	const page = await context.newPage();
-	await page.goto(path);
+	const res = await page.goto(path);
+	expect(res?.status(), `status: ${label}`).toBe(status);
+	expect(new URL(page.url()).pathname, `no redirect: ${label}`).toBe(
+		new URL(path, 'http://x').pathname
+	);
+	await expect(page.getByRole('heading', { level: 1 }).first(), `heading: ${label}`).toBeVisible();
 	await page.waitForLoadState('networkidle');
 	await check(page, label);
 	await page.close();
@@ -95,6 +108,7 @@ test('the task drawer and the account menu', async () => {
 	await expect(page.getByRole('dialog', { name: 'Math homework' })).toBeVisible();
 	await check(page, 'task drawer');
 	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toBeHidden();
 	await page.setViewportSize(VIEWPORTS[0]);
 	await accountMenu(page).click();
 	await check(page, 'account menu');
@@ -104,13 +118,16 @@ test('the task drawer and the account menu', async () => {
 test('Supervised pages', async () => {
 	const task = await taskByName('Math homework');
 	for (const path of ['/', '/tasks/new', `/tasks/${task.id}`]) {
-		await visit(supervised, path, `${path} (Supervised)`);
+		await visit(supervised, path, { label: `${path} (Supervised)` });
 	}
 });
 
 test('error pages', async () => {
-	await visit(admin, '/tasks/00000000-0000-4000-8000-000000000000', 'not found');
-	await visit(supervised, '/members', 'forbidden');
+	await visit(admin, '/tasks/00000000-0000-4000-8000-000000000000', {
+		label: 'not found',
+		status: 404
+	});
+	await visit(supervised, '/members', { label: 'forbidden', status: 403 });
 });
 
 test('forms work without JavaScript: new task, categories, settings', async ({ browser }) => {
@@ -119,28 +136,28 @@ test('forms work without JavaScript: new task, categories, settings', async ({ b
 		storageState: await admin.storageState()
 	});
 	const page = await context.newPage();
+	const list = page.getByRole('list', { name: 'Active categories' });
+	try {
+		await page.goto('/tasks/new');
+		await page.getByLabel('Name').fill('Water the lawn');
+		await page.getByRole('button', { name: 'Add task' }).click();
+		await expect(page.getByRole('status')).toHaveText('Task added.');
 
-	await page.goto('/tasks/new');
-	await page.getByLabel('Name').fill('Water the lawn');
-	await page.getByRole('button', { name: 'Add task' }).click();
-	await expect(page.getByRole('status')).toHaveText('Task added.');
+		await page.goto('/categories');
+		const chores = list.getByRole('listitem', { name: 'Chores' });
+		await chores.getByLabel('Name of Chores').fill('Chores!');
+		await chores.getByRole('button', { name: 'Save' }).click();
+		await expect(list.getByRole('listitem', { name: 'Chores!' }).getByRole('status')).toHaveText(
+			'Saved.'
+		);
 
-	await page.goto('/categories');
-	const chores = page
-		.getByRole('list', { name: 'Active categories' })
-		.getByRole('listitem', { name: 'Chores' });
-	await chores.getByLabel('Name of Chores').fill('Chores!');
-	await chores.getByRole('button', { name: 'Save' }).click();
-	const renamed = page
-		.getByRole('list', { name: 'Active categories' })
-		.getByRole('listitem', { name: 'Chores!' });
-	await expect(renamed.getByRole('status')).toHaveText('Saved.');
-	await renamed.getByLabel('Name of Chores!').fill('Chores');
-	await renamed.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByRole('listitem', { name: 'Chores', exact: true })).toBeVisible();
-
-	await page.goto('/settings');
-	await page.getByRole('button', { name: 'Save settings' }).click();
-	await expect(page.getByRole('status')).toHaveText('Settings saved.');
-	await context.close();
+		await page.goto('/settings');
+		await page.getByRole('button', { name: 'Save settings' }).click();
+		await expect(page.getByRole('status')).toHaveText('Settings saved.');
+	} finally {
+		// Leave the shared data as later files expect it, even if a step above failed.
+		await sql()`delete from task where name = 'Water the lawn'`;
+		await sql()`update category set name = 'Chores' where name = 'Chores!'`;
+		await context.close();
+	}
 });
