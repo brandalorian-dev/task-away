@@ -4,7 +4,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { listReturnHref } from '#lib/components/tasks/list-query.ts';
 import { serviceFailure } from '#lib/server/http.ts';
 import { listAssignableMembers } from '#lib/server/members.ts';
-import { can } from '#lib/server/policy/index.ts';
+import { can, taskScope } from '#lib/server/policy/index.ts';
 import { buildListView, parsePage, pickLocale } from '#lib/server/tasks/list-view.ts';
 import { listActiveCategories } from '#lib/server/categories.ts';
 import { listStatuses, listTasks, restoreTask, setTaskDone } from '#lib/server/tasks/service.ts';
@@ -14,14 +14,20 @@ const COMPLETED_PAGE_SIZE = 50;
 export const load: PageServerLoad = async ({ locals, url, request, parent }) => {
 	const actor = locals.user!;
 	const { household } = await parent();
-	// M1-D14: Admins, and Members who oversee someone, see other people's tasks too.
-	const seesOthers = can(actor, { action: 'task:view-others' });
+	// M1-D14: Admins, and Members who oversee someone, see other people's tasks too. A Member
+	// whose overseen accounts are all inactive has nobody else to show, so they get the
+	// one-person view.
+	const assignable = can(actor, { action: 'task:view-others' })
+		? await listAssignableMembers(actor)
+		: [];
+	const seesOthers =
+		assignable.length > 0 && (taskScope(actor).all || assignable.some((m) => m.id !== actor.id));
 	const param = (name: string) => url.searchParams.get(name) || undefined;
 
 	const [categories, statuses, members] = await Promise.all([
 		listActiveCategories(),
 		listStatuses(),
-		seesOthers ? listAssignableMembers(actor) : Promise.resolve([])
+		Promise.resolve(seesOthers ? assignable : [])
 	]);
 
 	const status = param('status');

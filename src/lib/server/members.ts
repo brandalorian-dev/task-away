@@ -172,7 +172,13 @@ export async function updateMemberAccess(
 			.where(and(eq(user.accessLevel, 'admin'), eq(user.isActive, true)))
 			.for('update');
 		const [member] = await tx
-			.select({ id: user.id, accessLevel: user.accessLevel, isActive: user.isActive })
+			.select({
+				id: user.id,
+				displayName: user.displayName,
+				accessLevel: user.accessLevel,
+				credentialKind: user.credentialKind,
+				isActive: user.isActive
+			})
 			.from(user)
 			.where(eq(user.id, memberId))
 			.for('update');
@@ -182,6 +188,14 @@ export async function updateMemberAccess(
 		if (losingAdmin && member.isActive && admins.filter((a) => a.id !== memberId).length === 0) {
 			throw new ValidationError({
 				accessLevel: 'The household needs at least one Admin. Make someone else an Admin first.'
+			});
+		}
+
+		// Only Supervised accounts may sign in with a short PIN (M1-D1): an Admin or Member needs a
+		// password. Until credential resets arrive (M2), a PIN account stays Supervised.
+		if (member.credentialKind === 'pin' && input.accessLevel !== 'supervised') {
+			throw new ValidationError({
+				accessLevel: `${member.displayName} signs in with a PIN. Admin and Member accounts need a password, which can be set once credential resets arrive.`
 			});
 		}
 

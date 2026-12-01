@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import { NotFoundError } from '#lib/server/errors.ts';
+import { serviceFailure } from '#lib/server/http.ts';
 import { getMember, listPossibleOverseers, updateMemberAccess } from '#lib/server/members.ts';
 import { can } from '#lib/server/policy/index.ts';
 import { accessSchema, fieldErrors, formText } from '#lib/shared/validation.ts';
@@ -43,9 +44,8 @@ export const actions: Actions = {
 			member = await getMember(actor, params.id);
 			await updateMemberAccess(actor, params.id, parsed.data);
 		} catch (e) {
-			if (e instanceof NotFoundError) error(404, 'Member not found');
-			if (e instanceof ValidationError) return fail(400, { values, errors: e.fields });
-			throw e;
+			const failure = serviceFailure(e);
+			return fail(failure.status, { ...failure.data, values });
 		}
 		// Someone who just changed their own level may no longer be allowed on the Members page.
 		const after =

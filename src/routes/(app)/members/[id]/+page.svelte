@@ -59,10 +59,9 @@
 		keptOverseers={data.keptOverseers}
 		{errors}
 	/>
-	{#if level !== 'supervised' && m.credentialKind === 'pin'}
-		<p class="text-sm text-amber-800 dark:text-amber-200">
-			{m.displayName} signs in with a PIN. That keeps working; a password can be set when credential resets
-			arrive.
+	{#if m.credentialKind === 'pin'}
+		<p class="text-sm text-slate-500 dark:text-slate-400">
+			{m.displayName} signs in with a PIN, so they stay Supervised until they have a password.
 		</p>
 	{/if}
 	<button class="btn-primary self-start" disabled={submitting}>

@@ -5,10 +5,12 @@ import { addMember, listMembers, listPossibleOverseers } from '#lib/server/membe
 import { ValidationError } from '#lib/server/errors.ts';
 import { can } from '#lib/server/policy/index.ts';
 import {
+	accessSchema,
 	effectivePinMinLength,
 	fieldErrors,
 	formText,
-	memberSchema
+	memberSchema,
+	type FieldErrors
 } from '#lib/shared/validation.ts';
 
 const FORBIDDEN = 'Only Admins can manage household members.';
@@ -48,9 +50,14 @@ export const actions: Actions = {
 			Object.fromEntries(form)
 		);
 		if (!parsed.success) return fail(400, { values, errors: fieldErrors(parsed.error) });
+		const overseers = accessSchema.shape.overseerIds.safeParse(overseerIds);
+		if (!overseers.success) {
+			const errors: FieldErrors = { overseerIds: 'Choose fewer overseers.' };
+			return fail(400, { values, errors });
+		}
 
 		try {
-			const member = await addMember(actor, { ...parsed.data, overseerIds });
+			const member = await addMember(actor, { ...parsed.data, overseerIds: overseers.data });
 			return { added: member.displayName };
 		} catch (e) {
 			if (e instanceof ValidationError) return fail(400, { values, errors: e.fields });

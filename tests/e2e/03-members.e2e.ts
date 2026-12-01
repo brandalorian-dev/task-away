@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { child, parent, postForm, signIn, signInAs, signOut } from './helpers';
+import { BASE_URL, child, parent, postForm, signIn, signInAs, signOut } from './helpers';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -91,12 +91,39 @@ test('an Admin adds a Member and makes them an overseer of the child', async ({ 
 
 	await page.getByRole('link', { name: `Edit ${child.name}` }).click();
 	await expect(page.getByRole('heading', { name: child.name })).toBeVisible();
+	await expect(page.getByText('signs in with a PIN, so they stay Supervised')).toBeVisible();
 	await page.getByRole('checkbox', { name: member.name }).check();
+	// Switching to Admin hides the overseers; switching back keeps the tick (review fix).
+	await page.getByRole('radio', { name: /^Admin/ }).check();
+	await expect(page.getByRole('checkbox', { name: member.name })).toBeHidden();
+	await page.getByRole('radio', { name: /^Supervised/ }).check();
+	await expect(page.getByRole('checkbox', { name: member.name })).toBeChecked();
 	await page.getByRole('button', { name: 'Save changes' }).click();
 	await expect(page.getByRole('status')).toHaveText(`Saved changes for ${child.name}.`);
 	await expect(page.getByRole('listitem').filter({ hasText: `@${child.username}` })).toContainText(
 		`Overseen by ${member.name}`
 	);
+
+	// The add form caps overseers like the edit form, instead of failing in the database.
+	const body = new URLSearchParams({
+		displayName: 'Many',
+		username: 'many',
+		accessLevel: 'supervised',
+		credentialKind: 'pin',
+		secret: '135791',
+		confirmSecret: '135791'
+	});
+	for (let i = 0; i < 101; i++) body.append('overseerIds', crypto.randomUUID());
+	const capped = await page.request.post('/members?/add', {
+		headers: {
+			origin: BASE_URL,
+			accept: 'text/html',
+			'content-type': 'application/x-www-form-urlencoded'
+		},
+		data: body.toString(),
+		maxRedirects: 0
+	});
+	expect(capped.status()).toBe(400);
 	await signOut(page);
 });
 
@@ -107,6 +134,10 @@ test('a Member sees and assigns only within the people they oversee', async ({ p
 	expect((await page.goto('/members'))?.status()).toBe(403);
 
 	await page.goto('/');
+	// Oversight links stay on the server (review fix).
+	const data = await page.request.get('/__data.json');
+	expect(data.ok()).toBe(true);
+	expect(await data.text()).not.toContain('oversees');
 	const who = page.getByRole('list', { name: 'Who filter' });
 	await expect(who.getByRole('link')).toHaveText(['Everyone', member.name, child.name]);
 

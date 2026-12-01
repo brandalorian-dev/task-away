@@ -147,6 +147,20 @@ describe('oversight (M1-D14)', () => {
 		expect((await getMember(admin, sam.id)).overseenBy).toEqual([]);
 	});
 
+	it('keeps PIN accounts Supervised until they have a password (review fix)', async () => {
+		const admin = await createUser('admin');
+		const sam = await addMember(admin, supervisedInput);
+		for (const accessLevel of ['admin', 'member'] as const) {
+			await expect(
+				updateMemberAccess(admin, sam.id, { accessLevel, overseerIds: [] })
+			).rejects.toSatisfy(
+				(e: ValidationError) => e.fields.accessLevel?.includes('signs in with a PIN') ?? false
+			);
+		}
+		await updateMemberAccess(admin, sam.id, { accessLevel: 'supervised', overseerIds: [] });
+		expect((await getMember(admin, sam.id)).accessLevel).toBe('supervised');
+	});
+
 	it('always keeps at least one active Admin', async () => {
 		const admin = await createUser('admin');
 		await expect(

@@ -25,8 +25,9 @@
 		errors
 	}: Props = $props();
 
-	// Without JavaScript the radios can't hide anything, so render every section and let the
-	// server ignore overseers for Admins. Once hydrated, hide what doesn't apply.
+	// Without JavaScript the radios can't hide anything, so every section is shown and the server
+	// ignores overseers for Admins. Once hydrated, the section is hidden (not removed) for Admins,
+	// so ticks survive switching to Admin and back.
 	let hydrated = $state(false);
 	onMount(() => {
 		hydrated = true;
@@ -54,37 +55,35 @@
 	{/if}
 </fieldset>
 
-{#if !hydrated || level !== 'admin'}
-	<fieldset class="flex flex-col gap-2">
-		<legend class="text-sm font-medium text-slate-700 dark:text-slate-200">Overseen by</legend>
+<fieldset class="flex flex-col gap-2" hidden={hydrated && level === 'admin'}>
+	<legend class="text-sm font-medium text-slate-700 dark:text-slate-200">Overseen by</legend>
+	<p class="text-sm text-slate-500 dark:text-slate-400">
+		Admins always oversee everyone. Pick any Members who should also see and manage this person's
+		tasks.{#if !hydrated}
+			(Ignored for Admins.){/if}
+	</p>
+	{#if overseers.length === 0}
+		<p class="text-sm text-slate-500 italic dark:text-slate-400">No Member accounts yet.</p>
+	{:else}
+		{#each overseers as o (o.id)}
+			<label class="flex items-center gap-2">
+				<input
+					type="checkbox"
+					name="overseerIds"
+					value={o.id}
+					defaultChecked={selectedOverseers.includes(o.id)}
+				/>
+				{o.displayName}
+			</label>
+		{/each}
+	{/if}
+	{#if keptOverseers.length > 0}
 		<p class="text-sm text-slate-500 dark:text-slate-400">
-			Admins always oversee everyone. Pick any Members who should also see and manage this person's
-			tasks.{#if !hydrated}
-				(Ignored for Admins.){/if}
+			Also overseen by {keptOverseers.map((o) => o.displayName).join(', ')} (inactive; kept unless this
+			person becomes an Admin).
 		</p>
-		{#if overseers.length === 0}
-			<p class="text-sm text-slate-500 italic dark:text-slate-400">No Member accounts yet.</p>
-		{:else}
-			{#each overseers as o (o.id)}
-				<label class="flex items-center gap-2">
-					<input
-						type="checkbox"
-						name="overseerIds"
-						value={o.id}
-						checked={selectedOverseers.includes(o.id)}
-					/>
-					{o.displayName}
-				</label>
-			{/each}
-		{/if}
-		{#if keptOverseers.length > 0}
-			<p class="text-sm text-slate-500 dark:text-slate-400">
-				Also overseen by {keptOverseers.map((o) => o.displayName).join(', ')} (inactive; kept unless this
-				person becomes an Admin).
-			</p>
-		{/if}
-		{#if errors.overseerIds}
-			<p class="text-sm text-red-700 dark:text-red-400">{errors.overseerIds}</p>
-		{/if}
-	</fieldset>
-{/if}
+	{/if}
+	{#if errors.overseerIds}
+		<p class="text-sm text-red-700 dark:text-red-400">{errors.overseerIds}</p>
+	{/if}
+</fieldset>
