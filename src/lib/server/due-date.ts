@@ -160,6 +160,18 @@ export function formatDue(
 	return `${day}, ${time}`;
 }
 
+/** A due date as a fixed date (no "Today"/"Tomorrow"), for history entries. */
+export function formatDueAbsolute(due: DueValue, timeZone: string, locale = 'en-US'): string {
+	if (!due.dueAt) return '';
+	return new Intl.DateTimeFormat(locale, {
+		timeZone,
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+		...(due.dueHasTime ? { hour: 'numeric', minute: '2-digit' } : {})
+	}).format(due.dueAt);
+}
+
 /** The instant the current household-local day began (for "completed today", M1-D12). */
 export function startOfLocalDay(timeZone: string, now = new Date()): Date {
 	const start = toInstant(now).toZonedDateTimeISO(timeZone).startOfDay();

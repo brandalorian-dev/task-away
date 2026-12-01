@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { category, status, task, taskEvent, user, type User } from '#lib/server/db/schema.ts';
-import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import {
+	CommentNotFoundError,
+	ConflictError,
+	NotFoundError,
+	ValidationError
+} from '#lib/server/errors.ts';
 import { ForbiddenError } from '#lib/server/policy/index.ts';
 import {
 	createHousehold,
@@ -412,12 +417,12 @@ describe('comments (M1-D9)', () => {
 		const mine = await addComment(child, t.id, '  Started it  ');
 		const theirs = await addComment(parent, t.id, 'Great!');
 
-		await editComment(child, mine, 'Halfway done');
-		await expect(editComment(parent, mine, 'Parents cannot edit this')).rejects.toThrow(
+		await editComment(child, t.id, mine, 'Halfway done');
+		await expect(editComment(parent, t.id, mine, 'Parents cannot edit this')).rejects.toThrow(
 			ForbiddenError
 		);
-		await expect(deleteComment(child, theirs)).rejects.toThrow(ForbiddenError);
-		await deleteComment(otherParent, mine);
+		await expect(deleteComment(child, t.id, theirs)).rejects.toThrow(ForbiddenError);
+		await deleteComment(otherParent, t.id, mine);
 
 		const detail = await getTask(child, t.id);
 		expect(detail.comments.map((c) => [c.author.displayName, c.body, c.deleted])).toEqual([
@@ -438,8 +443,19 @@ describe('comments (M1-D9)', () => {
 		const t = await createTask(parent, { name: 'x' });
 		await expect(addComment(parent, t.id, '   ')).rejects.toThrow(ValidationError);
 		const c = await addComment(parent, t.id, 'Hi');
-		await deleteComment(parent, c);
-		await expect(editComment(parent, c, 'Back again')).rejects.toThrow(NotFoundError);
+		await deleteComment(parent, t.id, c);
+		await expect(editComment(parent, t.id, c, 'Back again')).rejects.toThrow(CommentNotFoundError);
+		await expect(deleteComment(parent, t.id, c)).rejects.toThrow(CommentNotFoundError);
+	});
+
+	it('only changes a comment through the task it belongs to (review fix)', async () => {
+		const t1 = await createTask(parent, { name: 'One' });
+		const t2 = await createTask(parent, { name: 'Two' });
+		const c = await addComment(parent, t2.id, 'On task two');
+		await expect(editComment(parent, t1.id, c, 'Moved?')).rejects.toThrow(CommentNotFoundError);
+		await expect(deleteComment(parent, t1.id, c)).rejects.toThrow(CommentNotFoundError);
+		const detail = await getTask(parent, t2.id);
+		expect(detail.comments.map((x) => [x.body, x.deleted])).toEqual([['On task two', false]]);
 	});
 });
 
@@ -451,8 +467,8 @@ describe('malformed input never reaches the database (review fixes)', () => {
 		await expect(updateTask(parent, notAUuid, 1, { name: 'x' })).rejects.toThrow(NotFoundError);
 		await expect(deleteTask(parent, notAUuid)).rejects.toThrow(NotFoundError);
 		await expect(addComment(parent, notAUuid, 'hi')).rejects.toThrow(NotFoundError);
-		await expect(editComment(parent, notAUuid, 'hi')).rejects.toThrow(NotFoundError);
-		await expect(deleteComment(parent, '')).rejects.toThrow(NotFoundError);
+		await expect(editComment(parent, notAUuid, notAUuid, 'hi')).rejects.toThrow(NotFoundError);
+		await expect(deleteComment(parent, '', '')).rejects.toThrow(NotFoundError);
 	});
 
 	it('rejects empty or malformed status and assignee IDs as field errors', async () => {

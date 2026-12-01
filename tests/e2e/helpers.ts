@@ -7,8 +7,9 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
  *
  * Login limits: playwright.config.ts lifts the per-address and per-device limits (all test
  * browsers share 127.0.0.1). The per-username cap of 50 attempts per 15 minutes from untrusted
- * browsers still applies, and each signIn() from a fresh browser counts toward it. The whole suite
- * uses about 15 before 99-lockout deliberately exhausts it.
+ * browsers still applies, and each signIn() from a fresh browser counts toward it (success
+ * doesn't reset it). The suite uses about 35 before 99-lockout deliberately exhausts it, so new
+ * files should sign in once and reuse the session (see 06-comments-history.e2e.ts).
  */
 export const BASE_URL = 'http://localhost:4173';
 

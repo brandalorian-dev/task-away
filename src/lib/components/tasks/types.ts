@@ -16,4 +16,8 @@ export type TaskFormResult = {
 	errors?: Record<string, string | undefined>;
 	message?: string;
 	conflict?: boolean;
+	/** Set by the comment actions, so their errors show by the comments. */
+	form?: 'comment';
+	/** The comment an edit or delete failed for. */
+	commentId?: string;
 };

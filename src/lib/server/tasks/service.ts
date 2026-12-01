@@ -30,7 +30,12 @@ import {
 	type TaskEventType
 } from '#lib/server/db/schema.ts';
 import { dueFieldsSchema, startOfLocalDay, toDue, type DueFields } from '#lib/server/due-date.ts';
-import { ConflictError, NotFoundError, ValidationError } from '#lib/server/errors.ts';
+import {
+	CommentNotFoundError,
+	ConflictError,
+	NotFoundError,
+	ValidationError
+} from '#lib/server/errors.ts';
 import { getHousehold } from '#lib/server/household.ts';
 import {
 	assertCan,
@@ -641,30 +646,36 @@ export async function addComment(actor: Actor, taskId: string, body: string): Pr
 }
 
 /**
- * Loads a live comment for editing, locking its task first (the same lock order as every other
- * task mutation, so no deadlocks) and then the comment itself.
+ * Loads a live comment on `taskId` for editing, locking its task first (the same lock order as
+ * every other task mutation, so no deadlocks) and then the comment itself. A comment on another
+ * task counts as not found, so a stale or forged form can't change a task the page isn't showing.
  */
-async function loadComment(tx: Tx, actor: Actor, commentId: string) {
-	if (!isUuid(commentId)) throw new NotFoundError('Comment not found');
+async function loadComment(tx: Tx, actor: Actor, taskId: string, commentId: string) {
+	if (!isUuid(commentId)) throw new CommentNotFoundError();
 	const [peek] = await tx
 		.select({ taskId: comment.taskId })
 		.from(comment)
 		.where(eq(comment.id, commentId));
-	if (!peek) throw new NotFoundError('Comment not found');
+	if (!peek || peek.taskId !== taskId) throw new CommentNotFoundError();
 	const parent = await loadVisibleTask(tx, actor, peek.taskId, { forUpdate: true });
 	const [row] = await tx
 		.select()
 		.from(comment)
 		.where(and(eq(comment.id, commentId), isNull(comment.deletedAt)))
 		.for('update');
-	if (!row) throw new NotFoundError('Comment not found');
+	if (!row) throw new CommentNotFoundError();
 	return { row, check: { comment: { authorId: row.authorId }, task: ref(parent) } };
 }
 
-export async function editComment(actor: Actor, commentId: string, body: string): Promise<void> {
+export async function editComment(
+	actor: Actor,
+	taskId: string,
+	commentId: string,
+	body: string
+): Promise<void> {
 	const text = parseOrThrow(commentBody, body, 'body');
 	await db.transaction(async (tx) => {
-		const { row, check } = await loadComment(tx, actor, commentId);
+		const { row, check } = await loadComment(tx, actor, taskId, commentId);
 		assertCan(actor, { action: 'comment:edit', ...check });
 		if (row.body === text) return;
 		await tx
@@ -675,9 +686,13 @@ export async function editComment(actor: Actor, commentId: string, body: string)
 	});
 }
 
-export async function deleteComment(actor: Actor, commentId: string): Promise<void> {
+export async function deleteComment(
+	actor: Actor,
+	taskId: string,
+	commentId: string
+): Promise<void> {
 	await db.transaction(async (tx) => {
-		const { row, check } = await loadComment(tx, actor, commentId);
+		const { row, check } = await loadComment(tx, actor, taskId, commentId);
 		assertCan(actor, { action: 'comment:delete', ...check });
 		await tx.update(comment).set({ deletedAt: new Date() }).where(eq(comment.id, commentId));
 		await recordEvent(tx, row.taskId, actor.id, 'comment.deleted', { commentId });
